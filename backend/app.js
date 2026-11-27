@@ -8,6 +8,10 @@
 
  import uploadRoutes from "./routes/admin/uploadRoutes.js"
 import personnelRoutes from "./routes/admin/personnelRoutes.js"
+import leaveRoutes from "./routes/admin/leaveRoutes.js"
+import punishmentRoutes from "./routes/admin/punishmentRoutes.js";
+import rewardRoutes from "./routes/admin/rewardRoutes.js";
+import medicalRoutes from "./routes/admin/medicalRoutes.js";
 import dashboardRoutes from "./routes/admin/dashboardRoutes.js"
 
 
@@ -160,6 +164,11 @@ const __dirname = path.dirname(__filename);
 app.use("/api/admin/upload", uploadRoutes);
 
 app.use("/api/admin/personnel", personnelRoutes);
+app.use("/api/admin/leaves", leaveRoutes);
+app.use("/api/admin/punishments", punishmentRoutes);
+
+app.use("/api/admin/rewards", rewardRoutes);
+app.use("/api/admin/medical-leaves", medicalRoutes);
 app.use("/api/admin/dashboard", dashboardRoutes);
 
 

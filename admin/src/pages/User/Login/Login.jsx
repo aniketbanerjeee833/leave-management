@@ -163,13 +163,13 @@ export default function Login() {
                 <ShieldCheck size={30} strokeWidth={1.8} />
               </div>
 
-              <h1 className="text-3xl font-bold tracking-tight text-green-900">
-                Login
+              <h1 className="text-2xl font-bold tracking-tight">
+                TRAINEE  MANAGEMENT
               </h1>
 
-              <p className="mt-2 text-sm text-gray-500">
+              {/* <p className="mt-2 text-sm text-gray-500">
                 Sign in to access the Police Training portal
-              </p>
+              </p> */}
 
               <div className="mx-auto mt-5 h-1 w-16 rounded-full bg-red-600" />
             </div>

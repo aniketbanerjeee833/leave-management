@@ -1,5 +1,3 @@
-// import db from "../../config/db.js";
-;
 
 import db from "../../config/db.js";
 
@@ -9,15 +7,19 @@ const getPersonnelDashboard = async (req, res) => {
             [personnelCount],
             [todayLeaveCount],
             [monthlyLeaveCount],
+            [monthlyRewardCount],
+            [monthlyPunishmentCount],
+            [monthlyMedicalCount],
             [todayLeaves],
         ] = await Promise.all([
+
             // Total personnel
             db.execute(`
                 SELECT COUNT(*) AS total_personnel
                 FROM personnel
             `),
 
-            // Distinct personnel currently on leave today
+            // Personnel currently on leave today
             db.execute(`
                 SELECT COUNT(DISTINCT personnel_id) AS on_leave_today
                 FROM personnel_leaves
@@ -25,7 +27,7 @@ const getPersonnelDashboard = async (req, res) => {
                   AND to_date >= CURDATE()
             `),
 
-            // Leave records starting in the current month
+            // Leave records starting this month
             db.execute(`
                 SELECT COUNT(*) AS monthly_leave_records
                 FROM personnel_leaves
@@ -36,7 +38,41 @@ const getPersonnelDashboard = async (req, res) => {
                   )
             `),
 
-            // Only leave records active today
+            // Rewards recorded this month
+            db.execute(`
+                SELECT COUNT(*) AS monthly_rewards
+                FROM personnel_rewards
+                WHERE reward_date >= DATE_FORMAT(CURDATE(), '%Y-%m-01')
+                  AND reward_date < DATE_ADD(
+                      LAST_DAY(CURDATE()),
+                      INTERVAL 1 DAY
+                  )
+            `),
+
+            // Punishments recorded this month
+            db.execute(`
+                SELECT COUNT(*) AS monthly_punishments
+                FROM personnel_punishments
+                WHERE punishment_date >= DATE_FORMAT(CURDATE(), '%Y-%m-01')
+                  AND punishment_date < DATE_ADD(
+                      LAST_DAY(CURDATE()),
+                      INTERVAL 1 DAY
+                  )
+            `),
+
+            // Medical leave records starting this month
+            db.execute(`
+                SELECT COUNT(*) AS monthly_medical
+                FROM personnel_medical_leaves
+                WHERE from_date >= DATE_FORMAT(CURDATE(), '%Y-%m-01')
+                  AND from_date < DATE_ADD(
+                      LAST_DAY(CURDATE()),
+                      INTERVAL 1 DAY
+                  )
+            `),
+
+            // Personnel currently on leave today
+            // Also fetch each person's total punishment count
             db.execute(`
                 SELECT
                     pl.leave_id,
@@ -46,6 +82,12 @@ const getPersonnelDashboard = async (req, res) => {
                     p.pts_chest_no,
                     p.home_district,
                     p.recruited_unit,
+
+                    (
+                        SELECT COUNT(*)
+                        FROM personnel_punishments pp
+                        WHERE pp.personnel_id = p.personnel_id
+                    ) AS punishment_count,
 
                     DATE_FORMAT(
                         pl.from_date,
@@ -72,7 +114,7 @@ const getPersonnelDashboard = async (req, res) => {
                 ORDER BY
                     pl.from_date ASC,
                     pl.leave_id ASC
-            `),
+            `)
         ]);
 
         return res.status(200).json({
@@ -82,13 +124,28 @@ const getPersonnelDashboard = async (req, res) => {
                     totalPersonnel: Number(
                         personnelCount[0]?.total_personnel || 0
                     ),
+
                     onLeaveToday: Number(
                         todayLeaveCount[0]?.on_leave_today || 0
                     ),
+
                     monthlyLeaveRecords: Number(
                         monthlyLeaveCount[0]?.monthly_leave_records || 0
                     ),
+
+                    monthlyRewards: Number(
+                        monthlyRewardCount[0]?.monthly_rewards || 0
+                    ),
+
+                    monthlyPunishments: Number(
+                        monthlyPunishmentCount[0]?.monthly_punishments || 0
+                    ),
+
+                    monthlyMedical: Number(
+                        monthlyMedicalCount[0]?.monthly_medical || 0
+                    ),
                 },
+
                 todayLeaves,
             },
         });

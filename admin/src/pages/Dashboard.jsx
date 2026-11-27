@@ -6,9 +6,11 @@ import {
   CalendarDays,
   ArrowRight,
   RefreshCw,
-  UserRound,
   FileText,
   AlertCircle,
+  ShieldAlert,
+  Award,
+  Stethoscope,
 } from "lucide-react";
 
 import { useGetPersonnelDashboardQuery } from "@/redux/api/dashboardApi";
@@ -17,7 +19,10 @@ import { useGetPersonnelDashboardQuery } from "@/redux/api/dashboardApi";
 const formatDate = (value) => {
   if (!value) return "-";
 
-  const [year, month, day] = String(value).slice(0, 10).split("-").map(Number);
+  const [year, month, day] = String(value)
+    .slice(0, 10)
+    .split("-")
+    .map(Number);
 
   if (!year || !month || !day) return "-";
 
@@ -39,30 +44,59 @@ const formatDateRange = (fromDate, toDate) => {
     : `${from} – ${to}`;
 };
 
-const StatCard = ({ title, value, description, icon: Icon, iconClass }) => (
-  <div className="rounded-xl border border-gray-200 bg-white p-4 shadow-sm sm:p-5">
+const formatTime12Hour = (time) => {
+  if (!time) return "-";
+
+  const [hours, minutes] = String(time).slice(0, 5).split(":");
+
+  const date = new Date();
+  date.setHours(Number(hours), Number(minutes), 0, 0);
+
+  return date.toLocaleTimeString("en-IN", {
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: true,
+  });
+};
+
+const StatCard = ({
+  title,
+  value,
+  description,
+  icon: Icon,
+  iconClass,
+}) => (
+  <div className="rounded-xl border border-gray-200 bg-white p-4 shadow-sm transition hover:shadow-md sm:p-5">
     <div className="flex items-start justify-between gap-3">
       <div className="min-w-0">
-        <p className="text-sm font-medium text-gray-700">{title}</p>
-        <p className="mt-2 text-3xl font-bold tracking-tight text-gray-700">
+        <p className="text-sm font-medium text-gray-600">{title}</p>
+
+        <p className="mt-2 text-3xl font-bold tracking-tight text-gray-800">
           {Number(value || 0).toLocaleString("en-IN")}
         </p>
-        <p className="mt-1 text-xs text-gray-700">{description}</p>
+
+        <p className="mt-1 text-xs text-gray-500">{description}</p>
       </div>
 
-      <div className={`rounded-xl p-3 ${iconClass}`}>
+      <div className={`shrink-0 rounded-xl p-3 ${iconClass}`}>
         <Icon size={22} />
       </div>
     </div>
   </div>
 );
 
-const SectionHeader = ({ title, description, to, linkText = "View all" }) => (
-  <div className="flex items-center justify-between gap-3 border-b border-gray-100 px-4 py-4 sm:px-5">
+const SectionHeader = ({
+  title,
+  description,
+  to,
+  linkText = "View all",
+}) => (
+  <div className="flex shrink-0 items-center justify-between gap-3 border-b border-gray-100 px-4 py-4 sm:px-5">
     <div className="min-w-0">
       <h2 className="truncate text-sm font-semibold text-gray-800 sm:text-base">
         {title}
       </h2>
+
       {description && (
         <p className="mt-1 text-xs text-gray-500">{description}</p>
       )}
@@ -117,15 +151,19 @@ export default function Dashboard() {
       <div className="flex h-full min-h-0 items-center justify-center bg-gray-50 p-4">
         <div className="w-full max-w-md rounded-xl border border-red-100 bg-white p-6 text-center shadow-sm">
           <AlertCircle size={30} className="mx-auto mb-3 text-red-500" />
+
           <h2 className="font-semibold text-gray-800">
             Unable to load
           </h2>
+
           <p className="mt-2 text-sm text-gray-500">
-            {error?.data?.message || "Please check your connection and try again."}
+            {error?.data?.message ||
+              "Please check your connection and try again."}
           </p>
+
           <button
             type="button"
-            onClick={refetch}
+            onClick={() => refetch()}
             className="mt-4 rounded-lg bg-red-500 px-4 py-2 text-sm font-medium text-white hover:bg-red-600"
           >
             Try again
@@ -134,37 +172,32 @@ export default function Dashboard() {
       </div>
     );
   }
-  const formatTime12Hour = (time) => {
-    if (!time) return "-";
 
-    const [hours, minutes] = String(time).slice(0, 5).split(":");
-
-    const date = new Date();
-    date.setHours(Number(hours), Number(minutes), 0, 0);
-
-    return date.toLocaleTimeString("en-IN", {
-      hour: "2-digit",
-      minute: "2-digit",
-      hour12: true,
-    });
-  };
   return (
-    <div className="flex h-full min-h-0 flex-col overflow-hidden bg-gray-50 p-3 sm:p-4 lg:p-6">
-      <div className="mx-auto flex h-full min-h-0 w-full max-w-[1600px] flex-1 flex-col gap-5 overflow-hidden">
+    /*
+      Small / medium screens: the whole page scrolls vertically,
+      so the Today's Leaves table is always reachable.
+      Large screens (lg+): page is fixed to the viewport and only the
+      table scrolls inside its card.
+    */
+    <div className="flex h-full min-h-0 flex-col overflow-y-auto bg-gray-50 p-3 sm:p-4 lg:overflow-hidden lg:p-6">
+      <div className="flex w-full flex-1 flex-col gap-5 lg:min-h-0 lg:overflow-hidden">
+
         {/* Page heading */}
         <div className="flex shrink-0 flex-wrap items-center justify-between gap-3">
           <div>
             <h1 className="text-xl font-bold text-gray-800 sm:text-2xl">
               Dashboard
             </h1>
+
             <p className="mt-1 text-sm text-gray-500">
-              Overview of personnel records and leave activity.
+              Overview of personnel records and monthly activities.
             </p>
           </div>
 
           <button
             type="button"
-            onClick={refetch}
+            onClick={() => refetch()}
             disabled={isFetching}
             className="inline-flex cursor-pointer items-center gap-2 rounded-lg border border-gray-200 bg-white px-3 py-2 text-sm font-medium text-gray-600 shadow-sm transition hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-60"
           >
@@ -176,52 +209,92 @@ export default function Dashboard() {
           </button>
         </div>
 
-        {/* Statistics */}
+        {/* Six statistic cards */}
         <section className="grid shrink-0 grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
+
           <StatCard
             title="Total Personnel"
             value={statistics.totalPersonnel}
-            description="Total  records"
+            description="Total personnel records"
             icon={Users}
             iconClass="bg-blue-50 text-blue-600"
           />
+
           <StatCard
             title="On Leave Today"
             value={statistics.onLeaveToday}
-            description="Distinct personnel currently on leave"
+            description="Personnel currently on leave"
             icon={CalendarCheck}
             iconClass="bg-orange-50 text-orange-600"
           />
+
           <StatCard
-            title="This Month"
+            title="This Month Leaves"
             value={statistics.monthlyLeaveRecords}
             description="Leave records starting this month"
             icon={CalendarDays}
             iconClass="bg-green-50 text-green-600"
           />
+
+          <StatCard
+            title="This Month Rewards"
+            value={statistics.monthlyRewards}
+            description="Rewards recorded this month"
+            icon={Award}
+            iconClass="bg-purple-50 text-purple-600"
+          />
+
+          <StatCard
+            title="This Month Punishments"
+            value={statistics.monthlyPunishments}
+            description="Punishments recorded this month"
+            icon={ShieldAlert}
+            iconClass="bg-red-50 text-red-600"
+          />
+
+          <StatCard
+            title="This Month Medical"
+            value={statistics.monthlyMedical}
+            description="Medical records starting this month"
+            icon={Stethoscope}
+            iconClass="bg-teal-50 text-teal-600"
+          />
+
         </section>
 
-        {/* Main dashboard panels */}
-        <section className="flex min-h-0 flex-1 flex-col overflow-hidden">
-          {/* Today's leaves */}
-          <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-xl border border-gray-200 bg-white shadow-sm">
+        {/* Today's leaves table */}
+        <section className="flex h-[420px] shrink-0 flex-col overflow-hidden lg:h-auto lg:min-h-0 lg:flex-1 lg:shrink">
+          <div className="flex min-h-0 w-full min-w-0 flex-1 flex-col overflow-hidden rounded-xl border border-gray-200 bg-white shadow-sm">
+
             <SectionHeader
               title="Today's Leaves"
               description="Personnel currently on leave today"
               to="/leave"
             />
 
+            {/* Scrolls both ways inside the card */}
             <div className="min-h-0 flex-1 overflow-auto">
               <table className="w-full min-w-[700px] text-left">
-                <thead className="sticky top-0 z-10 bg-gray-50 text-[11px] uppercase tracking-wide text-gray-700">
+                <thead className="sticky top-0 z-10 bg-gray-50 text-[11px] uppercase tracking-wide text-gray-500">
                   <tr>
-                    <th className="px-4 py-3 font-semibold sm:px-5">Name</th>
-                    <th className="px-4 py-3 font-semibold">WBP ID</th>
-                    {/* <th className="px-4 py-3 font-semibold">District</th> */}
-                    <th className="px-4 py-3 font-semibold">Leave Period</th>
-                    <th className="px-4 py-3 font-semibold">Remarks</th>
+                    <th className="px-4 py-3 font-semibold sm:px-5">
+                      Name
+                    </th>
+
+                    <th className="px-4 py-3 font-semibold">
+                      WBP ID
+                    </th>
+
+                    <th className="px-4 py-3 font-semibold">
+                      Leave Period
+                    </th>
+
+                    <th className="px-4 py-3 font-semibold">
+                      Remarks
+                    </th>
                   </tr>
                 </thead>
+
                 <tbody className="divide-y divide-gray-100">
                   {todayLeaves.length === 0 ? (
                     <tr>
@@ -231,36 +304,52 @@ export default function Dashboard() {
                     </tr>
                   ) : (
                     todayLeaves.map((leave) => (
-                      <tr key={leave.leave_id} className="transition hover:bg-gray-50">
-
+                      <tr
+                        key={leave.leave_id}
+                        className="transition hover:bg-gray-50"
+                      >
                         <td className="px-4 py-3 sm:px-5">
-                          <div className="flex min-w-0 items-center gap-2.5">
-                            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-gray-100 text-gray-500">
-                              <UserRound size={17} />
-                            </div>
-
-                            <div className="min-w-0">
-                              <p className="truncate text-sm font-medium text-gray-800"  title={leave.name || "-"}>
+                          <div className="min-w-0 overflow-hidden">
+                            <div className="flex min-w-0 items-center gap-1.5">
+                              <p
+                                className="min-w-0 truncate text-sm font-medium text-gray-800"
+                                title={leave.name || "-"}
+                              >
                                 {leave.name || "-"}
                               </p>
 
-                              <div className="mt-0.5 flex flex-wrap items-center gap-x-3 text-xs text-gray-400">
-                                <span className="truncate" title={leave.pts_chest_no || "-"}>
-                                  PTS: {leave.pts_chest_no || "-"}
+                              {Number(leave.punishment_count) > 2 && (
+                                <span
+                                  title={`${leave.punishment_count} punishment records`}
+                                  className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-lg bg-red-100 text-red-700"
+                                >
+                                  <ShieldAlert size={17} strokeWidth={2.5} />
                                 </span>
-
-                              </div>
+                              )}
                             </div>
+
+                            <p
+                              className="truncate text-[11px] text-gray-400"
+                              title={`PTS: ${leave.pts_chest_no || "-"}`}
+                            >
+                              PTS: {leave.pts_chest_no || "-"}
+                            </p>
                           </div>
                         </td>
-                        <td className="px-4 py-3 text-sm text-gray-600" title={leave.wbp_id || "-"}>
+
+                        <td
+                          className="px-4 py-3 text-sm text-gray-600"
+                          title={leave.wbp_id || "-"}
+                        >
                           {leave.wbp_id || "-"}
                         </td>
-                        {/* <td className="px-4 py-3 text-sm text-gray-600">
-                          {leave.home_district || "-"}
-                        </td> */}
+
                         <td className="whitespace-nowrap px-4 py-3 text-xs text-gray-600">
-                          {formatDateRange(leave.from_date, leave.to_date)}
+                          {formatDateRange(
+                            leave.from_date,
+                            leave.to_date
+                          )}
+
                           {(leave.from_time || leave.to_time) && (
                             <p className="mt-1 text-[11px] text-gray-400">
                               {formatTime12Hour(leave.from_time)} to{" "}
@@ -268,6 +357,7 @@ export default function Dashboard() {
                             </p>
                           )}
                         </td>
+
                         <td className="px-4 py-3">
                           <span
                             className="inline-block max-w-[350px] whitespace-normal break-words rounded-md bg-orange-50 px-2.5 py-1.5 text-xs font-medium leading-5 text-orange-700"
@@ -287,11 +377,7 @@ export default function Dashboard() {
               </table>
             </div>
           </div>
-
         </section>
-
-
-
 
       </div>
     </div>

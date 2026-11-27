@@ -15,9 +15,14 @@ const fixedStorage = storage?.default ? storage.default : storage;
 import { userApi } from "./api/userApi";
 
 import { personnelApi } from "./api/personnelApi";
+import { leaveApi } from "./api/leaveApi";
 import { uploadApi } from "./api/uploadApi";
 import { dashboardApi } from "./api/dashboardApi";
+import { punishmentApi } from "./api/punishmentApi";
+import { rewardApi } from "./api/rewardApi";
+import { medicalApi } from "./api/medicalApi";
 
+import personnelRefreshReducer from "./reducer/personnelRefreshSlice";
 
 
 
@@ -27,10 +32,15 @@ const rootReducer = combineReducers({
   
  
    user: userReducer,
+  personnelRefresh: personnelRefreshReducer, // 👈 add this
   [userApi.reducerPath]: userApi.reducer,
 
  [uploadApi.reducerPath]: uploadApi.reducer,
   [personnelApi.reducerPath]: personnelApi.reducer,
+  [leaveApi.reducerPath]:leaveApi.reducer,
+  [punishmentApi.reducerPath]:punishmentApi.reducer,
+  [rewardApi.reducerPath]:rewardApi.reducer,
+  [medicalApi.reducerPath]:medicalApi.reducer,
   [dashboardApi.reducerPath]: dashboardApi.reducer,
  
  
@@ -57,6 +67,10 @@ const store = configureStore({
       
       uploadApi.middleware,
       personnelApi.middleware,
+      leaveApi.middleware,
+      punishmentApi.middleware,
+      rewardApi.middleware,
+      medicalApi.middleware,
       dashboardApi.middleware
      
     ),

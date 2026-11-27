@@ -16,6 +16,9 @@ const Dashboard = lazy(() => import("./pages/Dashboard"));
 
 
  const LeaveManagement = lazy(() => import("./pages/LeaveManagement"));
+ const Punishment=lazy(() => import("./pages/Punishment"))
+ const Reward=lazy(() => import("./pages/Reward"))
+ const MedicalLeave=lazy(() => import("./pages/MedicalLeave"))
  const Database = lazy(() => import("./pages/Database"));
   const UploadPersonnel = lazy(() => import("./pages/Upload"));
 // import all your components...
@@ -23,13 +26,14 @@ const Dashboard = lazy(() => import("./pages/Dashboard"));
 
 // 🔐 Protected Route
 const ProtectedRoute = ({ user, loading }) => {
-  if (loading) return <div className="text-center">Loading...</div>;
+  if (loading) return <Spinner size="lg"  />;
+
   return user ? <Outlet /> : <Navigate to="/login" replace />;
 };
 
-// 🔓 Public Route
 const PublicRoute = ({ user, loading }) => {
-  if (loading) return <div className="text-center">Loading...</div>;
+  if (loading) return <Spinner size="lg"  />;
+
   return user ? <Navigate to="/dashboard" replace /> : <Outlet />;
 };
 
@@ -77,6 +81,9 @@ export default function RouterWrapper() {
            
            
              <Route path="/leave" element={<LeaveManagement />}/>
+             <Route path="/punishment" element={<Punishment />}/>
+             <Route path="/reward" element={<Reward/>}/>
+             <Route path="/medical-leave" element={<MedicalLeave/>}/>
              <Route path="/database" element={<Database/>}/>
               <Route path="/upload" element={<UploadPersonnel />}/>
 

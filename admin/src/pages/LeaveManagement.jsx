@@ -1,5 +1,5 @@
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { useDispatch } from "react-redux";
 import VirtualList from "../components/common/VirtualList";
@@ -15,25 +15,48 @@ import {
   FileText,
   ChevronRight,
   UserRound,
-  Save,
-  ArrowLeft,
   RotateCcw,
+  ShieldAlert,
+  FileSpreadsheet,
 } from "lucide-react";
 
 import { dashboardApi } from "@/redux/api/dashboardApi";
 
 import {
+  
+
+
+  
+  useLazyGetPersonnelByIdQuery,
+  useGetPersonnelBatchesQuery,
+} from "@/redux/api/personnelApi";
+import {
   useAddLeaveMutation,
   useDeleteLeaveMutation,
+  useLazyExportPersonnelLeavesExcelQuery,
   useLazyGetAllLeavesQuery,
-  useLazyGetAllPersonnelQuery,
-  useLazyGetPersonnelByIdQuery,
+  
   useUpdateLeaveMutation,
-  useUpdatePersonnelMutation,
-} from "@/redux/api/personnelApi";
+} from "@/redux/api/leaveApi";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+
 import DeleteAlertModal from "@/components/Modal/DeleteAlertModal";
 
-const PAGE_SIZE = 30;
+import usePersonnelList from "@/hooks/usePersonnelList";
+import usePersonRecords from "@/hooks/usePersonRecords";
+import useLockBodyScroll from "@/hooks/useLockBodyScroll";
+
+import {
+  getRecord,
+  formatDate,
+  
+} from "@/utils/recordHelpers";
 
 const emptyLeaveForm = {
   from_date: "",
@@ -44,273 +67,69 @@ const emptyLeaveForm = {
 };
 
 // --------------------------------------------------
-// Personnel edit form sections
-// --------------------------------------------------
-
-const personnelSections = [
-  {
-    title: "Basic Information",
-    description: "Personnel identification and personal details.",
-    fields: [
-      { name: "serial_no", label: "Serial Number", type: "number" },
-      { name: "pts_chest_no", label: "PTS Chest No." },
-      { name: "svspa_rc_lrc_no", label: "SVSPA RC/LRC No." },
-      { name: "wbp_id", label: "WBP ID" },
-      { name: "name", label: "Name", required: true },
-      { name: "father_name", label: "Father's Name" },
-      { name: "date_of_birth", label: "Date of Birth", type: "date" },
-      { name: "marital_status", label: "Marital Status" },
-    ],
-  },
-  {
-    title: "Address Information",
-    description: "Permanent address and home police station details.",
-    fields: [
-      { name: "village_city", label: "Village / City" },
-      { name: "post_office", label: "Post Office" },
-      { name: "police_station", label: "Police Station" },
-      { name: "pin_code", label: "PIN Code" },
-      { name: "home_district", label: "Home District" },
-      { name: "home_police_station", label: "Home Police Station" },
-      { name: "mobile_no", label: "Mobile Number", type: "tel" },
-    ],
-  },
-  {
-    title: "Recruitment Information",
-    description: "Recruitment and salary drawing details.",
-    fields: [
-      { name: "recruited_unit", label: "Recruited District / Unit" },
-      {
-        name: "salary_drawing_unit",
-        label: "Salary Drawing District / Unit",
-      },
-    ],
-  },
-  {
-    title: "Education & Other Information",
-    description: "Educational qualifications and other personal details.",
-    fields: [
-      { name: "education", label: "Education" },
-      { name: "religion", label: "Religion" },
-      { name: "caste", label: "Caste" },
-      { name: "exempted_category", label: "Exempted Category" },
-      { name: "driving_licence", label: "Driving Licence" },
-      {
-        name: "driving_licence_details",
-        label: "Driving Licence Details (Type & Number)",
-      },
-      {
-        name: "computer_knowledge",
-        label: "Computer Knowledge",
-        type: "textarea",
-      },
-      {
-        name: "extracurricular_activities",
-        label: "Extracurricular Activities",
-        type: "textarea",
-      },
-    ],
-  },
-];
-
-// --------------------------------------------------
-// Reusable form field
-// --------------------------------------------------
-
-const FormField = ({ field, value, onChange }) => {
-  const commonClass =
-    "w-full border border-gray-200 rounded-lg px-3 py-2.5 text-sm outline-none transition focus:ring-2 focus:ring-red-100 focus:border-red-400";
-
-  return (
-    <div className={field.type === "textarea" ? "sm:col-span-2" : ""}>
-      <label className="block text-sm font-medium text-gray-700 mb-1.5">
-        {field.label}
-        {field.required && <span className="text-red-500"> *</span>}
-      </label>
-
-      {field.type === "textarea" ? (
-        <textarea
-          name={field.name}
-          value={value ?? ""}
-          onChange={onChange}
-          rows={3}
-          className={`${commonClass} resize-y`}
-        />
-      ) : (
-        <input
-          type={field.type || "text"}
-          name={field.name}
-          value={value ?? ""}
-          onChange={onChange}
-          required={field.required || false}
-          className={commonClass}
-        />
-      )}
-    </div>
-  );
-};
-
-// --------------------------------------------------
-// API response helpers
-// --------------------------------------------------
-
-const getRows = (response) => {
-  if (Array.isArray(response)) return response;
-  if (Array.isArray(response?.data)) return response.data;
-  if (Array.isArray(response?.personnel)) return response.personnel;
-  if (Array.isArray(response?.leaves)) return response.leaves;
-  if (Array.isArray(response?.results)) return response.results;
-
-  return [];
-};
-
-const getRecord = (response) =>
-  response?.data?.personnel ||
-  response?.data?.leave ||
-  response?.data ||
-  response?.personnel ||
-  response?.leave ||
-  response;
-
-const getNextCursor = (response) =>
-  response?.pagination?.nextCursor ??
-  response?.pagination?.next_cursor ??
-  response?.nextCursor ??
-  response?.next_cursor ??
-  response?.data?.pagination?.nextCursor ??
-  response?.data?.pagination?.next_cursor ??
-  response?.data?.nextCursor ??
-  response?.data?.next_cursor ??
-  null;
-
-// Convert backend 24-hour time (HH:mm:ss) to a 12-hour clock value
-// and its AM/PM period for the form controls.
-const splitTimeForForm = (time) => {
-  if (!time) return { time: "", period: "AM" };
-
-  const [rawHours, minutes] = String(time).slice(0, 5).split(":");
-  const hours = Number(rawHours);
-  const period = hours >= 12 ? "PM" : "AM";
-  const twelveHour = hours % 12 || 12;
-
-  return {
-    time: `${String(twelveHour).padStart(2, "0")}:${minutes}`,
-    period,
-  };
-};
-
-// Convert the 12-hour form value plus AM/PM into backend 24-hour time.
-const toBackendTime = (time, period) => {
-  if (!time) return null;
-
-  const match = time.trim().match(/^(\d{1,2})(?::(\d{2}))?$/);
-
-  if (!match) return null;
-
-  let hours = Number(match[1]);
-  const minutes = Number(match[2] || 0);
-
-  if (hours < 1 || hours > 12 || minutes < 0 || minutes > 59) {
-    return null;
-  }
-
-  if (period === "PM" && hours !== 12) hours += 12;
-  if (period === "AM" && hours === 12) hours = 0;
-
-  if (period !== "AM" && period !== "PM") return null;
-
-  return `${String(hours).padStart(2, "0")}:${String(minutes).padStart(2, "0")}:00`;
-};
-
-const formatTime12Hour = (time) => {
-  if (!time) return "";
-
-  const { time: clockTime, period } = splitTimeForForm(time);
-  return `${clockTime} ${period}`;
-};
-
-// --------------------------------------------------
 // Main page
 // --------------------------------------------------
 
 export default function LeaveManagement() {
   const dispatch = useDispatch();
+
+  // ---------------- Batch filter ----------------
   const [searchParams, setSearchParams] = useSearchParams();
-
-  // ---------------- Personnel list ----------------
-
-  const [personnel, setPersonnel] = useState([]);
-  const [personnelHasMore, setPersonnelHasMore] = useState(true);
-  const [personnelLoadingMore, setPersonnelLoadingMore] = useState(false);
-  const [personnelTotal, setPersonnelTotal] = useState(null);
-  const [personnelLoadError, setPersonnelLoadError] = useState("");
-  const [deleteModal, setDeleteModal] = useState({
-    open: false,
-    leaveId: null,
-  });
-
-  // Pagination refs
-  const cursorRef = useRef(null);
-  const hasMoreRef = useRef(true);
-  const loadingRef = useRef(false);
-  const requestIdRef = useRef(0);
-
-  // ---------------- Filters ----------------
-
-  // Initialize filters from the URL so they survive refresh/reopen.
-  const [search, setSearch] = useState(
-    () => searchParams.get("search") || ""
-  );
-  const [leaveFromDate, setLeaveFromDate] = useState(
-    () => searchParams.get("from_date") || ""
-  );
-  const [leaveToDate, setLeaveToDate] = useState(
-    () => searchParams.get("to_date") || ""
+  const [selectedBatch, setSelectedBatch] = useState(
+    () => searchParams.get("batch_no") || ""
   );
 
-  // Keep the URL query parameters synchronized with the filter inputs.
-  // replace:true prevents every keystroke from creating a browser history entry.
+  // Keep the selected batch in the URL so it survives refresh/share.
   useEffect(() => {
     const nextParams = new URLSearchParams(searchParams);
 
-    const trimmedSearch = search.trim();
-
-    if (trimmedSearch) {
-      nextParams.set("search", trimmedSearch);
+    if (selectedBatch) {
+      nextParams.set("batch_no", selectedBatch);
     } else {
-      nextParams.delete("search");
-    }
-
-    if (leaveFromDate) {
-      nextParams.set("from_date", leaveFromDate);
-    } else {
-      nextParams.delete("from_date");
-    }
-
-    if (leaveToDate) {
-      nextParams.set("to_date", leaveToDate);
-    } else {
-      nextParams.delete("to_date");
+      nextParams.delete("batch_no");
     }
 
     if (nextParams.toString() !== searchParams.toString()) {
       setSearchParams(nextParams, { replace: true });
     }
-  }, [
+  }, [selectedBatch, searchParams, setSearchParams]);
+
+  const {
+    data: batchResponse,
+    isLoading: batchesLoading,
+    isError: batchesError,
+  } = useGetPersonnelBatchesQuery();
+
+  const batches = batchResponse?.data || [];
+
+  // ---------------- Personnel list ----------------
+
+  const {
     search,
-    leaveFromDate,
-    leaveToDate,
-    searchParams,
-    setSearchParams,
-  ]);
+    setSearch,
+    fromDate: leaveFromDate,
+    setFromDate: setLeaveFromDate,
+    toDate: leaveToDate,
+    setToDate: setLeaveToDate,
+    dateError,
+    rangeLabel,
+    hasFilters,
+    clearFilters,
+    personnel,
+    hasMore: personnelHasMore,
+    loadingMore: personnelLoadingMore,
+    loadError: personnelLoadError,
+    loadPage: loadPersonnelPage,
+    retry: retryPersonnel,
+  } = usePersonnelList({
+    fromParam: "from_date",
+    toParam: "to_date",
+    batchNo: selectedBatch,
+  });
 
   // ---------------- Selected personnel ----------------
 
   const [selectedPerson, setSelectedPerson] = useState(null);
-
-  const [showPersonnelForm, setShowPersonnelForm] = useState(false);
-  const [personnelForm, setPersonnelForm] = useState({});
-  const [personnelFormError, setPersonnelFormError] = useState("");
 
   // ---------------- Leave form ----------------
 
@@ -318,21 +137,20 @@ export default function LeaveManagement() {
   const [formError, setFormError] = useState("");
   const [showForm, setShowForm] = useState(false);
   const [editingLeaveId, setEditingLeaveId] = useState(null);
-
-  // ---------------- Leave history ----------------
-
-  const [leaveRecords, setLeaveRecords] = useState([]);
-  const [leaveLoading, setLeaveLoading] = useState(false);
-  const [leaveError, setLeaveError] = useState("");
+  const [deleteModal, setDeleteModal] = useState({
+    open: false,
+    leaveId: null,
+  });
 
   // ---------------- RTK Query hooks ----------------
 
-  const [triggerPersonnel] = useLazyGetAllPersonnelQuery();
   const [triggerPerson] = useLazyGetPersonnelByIdQuery();
   const [triggerLeaves] = useLazyGetAllLeavesQuery();
 
-  const [updatePersonnel, { isLoading: isSavingPersonnel }] =
-    useUpdatePersonnelMutation();
+  const [
+    exportPersonnelLeavesExcel,
+    { isFetching: isExportingExcel },
+  ] = useLazyExportPersonnelLeavesExcelQuery();
 
   const [addLeave, { isLoading: isAddingLeave }] =
     useAddLeaveMutation();
@@ -343,199 +161,32 @@ export default function LeaveManagement() {
   const [deleteLeave, { isLoading: isDeletingLeave }] =
     useDeleteLeaveMutation();
 
-  // --------------------------------------------------
-  // Personnel pagination and filters
-  // --------------------------------------------------
+  // ---------------- Leave history ----------------
 
-  const loadPersonnelPage = useCallback(
-    async ({ reset = false } = {}) => {
-      if (!reset && (loadingRef.current || !hasMoreRef.current)) {
-        return;
-      }
+  const {
+    records: leaveRecords,
+    loading: leaveLoading,
+    error: leaveError,
+    load: loadPersonLeaves,
+    reset: resetLeaves,
+  } = usePersonRecords(triggerLeaves, "leave");
 
-      // Invalidate any previous request.
-      const requestId = ++requestIdRef.current;
-
-      // Both dates are required when using the date filter.
-      const hasFromDate = Boolean(leaveFromDate);
-      const hasToDate = Boolean(leaveToDate);
-
-      if (hasFromDate !== hasToDate) {
-        cursorRef.current = null;
-        hasMoreRef.current = false;
-        loadingRef.current = false;
-
-        setPersonnel([]);
-        setPersonnelHasMore(false);
-        setPersonnelTotal(0);
-        setPersonnelLoadingMore(false);
-        setPersonnelLoadError(
-          "Please select both Leave From Date and Leave To Date."
-        );
-
-        return;
-      }
-
-      loadingRef.current = true;
-      setPersonnelLoadingMore(true);
-      setPersonnelLoadError("");
-
-      if (reset) {
-        cursorRef.current = null;
-        hasMoreRef.current = true;
-      }
-
-      try {
-        const params = {
-          limit: PAGE_SIZE,
-        };
-
-        if (search.trim()) {
-          params.search = search.trim();
-        }
-
-        // Apply leave date range only when both dates are selected.
-        if (leaveFromDate && leaveToDate) {
-          params.from_date = leaveFromDate;
-          params.to_date = leaveToDate;
-        }
-
-        if (cursorRef.current) {
-          params.cursor = cursorRef.current;
-        }
-
-        const response = await triggerPersonnel(params, false).unwrap();
-
-        // Ignore outdated responses.
-        if (requestId !== requestIdRef.current) return;
-
-        const rows = getRows(response);
-
-        setPersonnel((previous) => {
-          if (reset) {
-            return rows;
-          }
-
-          const seen = new Set(
-            previous.map((item) => item.personnel_id)
-          );
-
-          return [
-            ...previous,
-            ...rows.filter(
-              (item) => !seen.has(item.personnel_id)
-            ),
-          ];
-        });
-
-        const next = getNextCursor(response);
-
-        cursorRef.current = next;
-        hasMoreRef.current = Boolean(next);
-
-        setPersonnelHasMore(Boolean(next));
-
-        const total =
-          response?.pagination?.total ??
-          response?.data?.pagination?.total;
-
-        if (total != null) {
-          setPersonnelTotal(Number(total));
-        }
-      } catch (error) {
-        if (requestId !== requestIdRef.current) return;
-
-        console.error("Failed to load personnel:", error);
-
-        setPersonnelLoadError(
-          error?.data?.message ||
-          "Unable to load personnel records."
-        );
-      } finally {
-        if (requestId === requestIdRef.current) {
-          loadingRef.current = false;
-          setPersonnelLoadingMore(false);
-        }
-      }
-    },
-    [
-      search,
-      leaveFromDate,
-      leaveToDate,
-      triggerPersonnel,
-    ]
-  );
-
-  // Reload from the first page whenever filters change.
-  useEffect(() => {
-    setPersonnel([]);
-    setPersonnelHasMore(true);
-    setPersonnelTotal(null);
-    setPersonnelLoadError("");
-
-    cursorRef.current = null;
-    hasMoreRef.current = true;
-
-    loadPersonnelPage({ reset: true });
-  }, [loadPersonnelPage]);
+  // Lock background scrolling while the side panel is open.
+  useLockBodyScroll(Boolean(selectedPerson));
 
   // --------------------------------------------------
-  // Clear filters
-  // --------------------------------------------------
-
-  const clearFilters = () => {
-    setSearch("");
-    setLeaveFromDate("");
-    setLeaveToDate("");
-  };
-
-  // --------------------------------------------------
-  // Leave history
-  // --------------------------------------------------
-
-  const loadPersonLeaves = async (personnelId) => {
-    setLeaveLoading(true);
-    setLeaveError("");
-
-    try {
-      const response = await triggerLeaves(
-        {
-          personnel_id: personnelId,
-          limit: 100,
-        },
-        false
-      ).unwrap();
-
-      setLeaveRecords(getRows(response));
-    } catch (error) {
-      console.error("Failed to load leave history:", error);
-
-      setLeaveError(
-        error?.data?.message ||
-        "Unable to load leave history."
-      );
-
-      setLeaveRecords([]);
-    } finally {
-      setLeaveLoading(false);
-    }
-  };
-
-  // --------------------------------------------------
-  // Open personnel management panel
+  // Open / close leave management panel
   // --------------------------------------------------
 
   const openManageLeave = async (person) => {
     setSelectedPerson(person);
 
     setShowForm(false);
-    setShowPersonnelForm(false);
     setEditingLeaveId(null);
 
     setForm(emptyLeaveForm);
     setFormError("");
-    setLeaveRecords([]);
-    setLeaveError("");
+    resetLeaves();
 
     try {
       const [personResponse] = await Promise.all([
@@ -553,106 +204,20 @@ export default function LeaveManagement() {
     }
   };
 
-  // --------------------------------------------------
-  // Personnel edit
-  // --------------------------------------------------
-
-  const openPersonnelEditForm = () => {
-    const prepared = { ...selectedPerson };
-
-    if (prepared.date_of_birth) {
-      prepared.date_of_birth = String(
-        prepared.date_of_birth
-      ).slice(0, 10);
-    }
-
-    setPersonnelForm(prepared);
-    setPersonnelFormError("");
-
+  const closeManagePanel = () => {
+    setSelectedPerson(null);
     setShowForm(false);
-    setShowPersonnelForm(true);
-  };
-
-  const handlePersonnelChange = (event) => {
-    const { name, value } = event.target;
-
-    setPersonnelForm((previous) => ({
-      ...previous,
-      [name]: value,
-    }));
-  };
-
-  const handleSavePersonnel = async (event) => {
-    event.preventDefault();
-    setPersonnelFormError("");
-
-    if (!personnelForm.name?.trim()) {
-      setPersonnelFormError("Personnel name is required.");
-      return;
-    }
-
-    const payload = {
-      ...personnelForm,
-      name: personnelForm.name.trim(),
-      serial_no:
-        personnelForm.serial_no === "" ||
-          personnelForm.serial_no == null
-          ? null
-          : Number(personnelForm.serial_no),
-    };
-
-    try {
-      const response = await updatePersonnel({
-        personnel_id: selectedPerson.personnel_id,
-        ...payload,
-      }).unwrap();
-
-      // Fetch the updated record again.
-      const refreshedResponse = await triggerPerson(
-        selectedPerson.personnel_id,
-        false
-      ).unwrap();
-
-      const refreshedPerson = getRecord(refreshedResponse);
-
-      const savedPerson = refreshedPerson?.personnel_id
-        ? refreshedPerson
-        : {
-          ...selectedPerson,
-          ...payload,
-          ...getRecord(response),
-        };
-
-      setSelectedPerson(savedPerson);
-
-      setPersonnel((previous) =>
-        previous.map((person) =>
-          person.personnel_id === selectedPerson.personnel_id
-            ? { ...person, ...savedPerson }
-            : person
-        )
-      );
-
-      setPersonnelForm(savedPerson);
-      setShowPersonnelForm(false);
-
-      // Refresh dashboard statistics and district summary.
-      dispatch(dashboardApi.util.invalidateTags(["Dashboard"]));
-    } catch (error) {
-      setPersonnelFormError(
-        error?.data?.message ||
-        error?.data?.error ||
-        "Unable to update personnel."
-      );
-    }
+    setEditingLeaveId(null);
+    setForm(emptyLeaveForm);
+    setFormError("");
+    resetLeaves();
   };
 
   // --------------------------------------------------
-  // Leave add / edit / delete
+  // Leave add / edit
   // --------------------------------------------------
 
   const openAddForm = () => {
-    setShowPersonnelForm(false);
     setEditingLeaveId(null);
     setForm(emptyLeaveForm);
     setFormError("");
@@ -660,7 +225,6 @@ export default function LeaveManagement() {
   };
 
   const openEditForm = (leave) => {
-    setShowPersonnelForm(false);
     setEditingLeaveId(leave.leave_id);
 
     setForm({
@@ -684,7 +248,6 @@ export default function LeaveManagement() {
     }));
   };
 
-
   const handleSaveLeave = async (event) => {
     event.preventDefault();
     setFormError("");
@@ -700,48 +263,6 @@ export default function LeaveManagement() {
 
     if (form.to_date < form.from_date) {
       setFormError("To Date cannot be earlier than From Date.");
-      return;
-    }
-
-    // Both times must be provided together.
-    if (
-      (form.from_time && !form.to_time) ||
-      (!form.from_time && form.to_time)
-    ) {
-      setFormError("Please provide both From Time and To Time.");
-      return;
-    }
-
-    // Convert 12-hour time to MySQL 24-hour TIME format.
-    const fromTime24 = toBackendTime(
-      form.from_time,
-      form.from_time_period
-    );
-
-    const toTime24 = toBackendTime(
-      form.to_time,
-      form.to_time_period
-    );
-
-    // Validate entered times.
-    if (form.from_time && !fromTime24) {
-      setFormError("Enter a valid From Time (HH:MM).");
-      return;
-    }
-
-    if (form.to_time && !toTime24) {
-      setFormError("Enter a valid To Time (HH:MM).");
-      return;
-    }
-
-    // Compare times when both dates are the same.
-    if (
-      fromTime24 &&
-      toTime24 &&
-      form.from_date === form.to_date &&
-      toTime24 <= fromTime24
-    ) {
-      setFormError("To Time must be later than From Time.");
       return;
     }
 
@@ -765,23 +286,13 @@ export default function LeaveManagement() {
       }
 
       await loadPersonLeaves(selectedPerson.personnel_id);
+      await loadPersonnelPage({ reset: true });
 
       dispatch(dashboardApi.util.invalidateTags(["Dashboard"]));
 
       setShowForm(false);
       setEditingLeaveId(null);
       setForm(emptyLeaveForm);
-
-      if (leaveFromDate && leaveToDate) {
-        setPersonnel([]);
-        setPersonnelHasMore(true);
-        setPersonnelTotal(null);
-
-        cursorRef.current = null;
-        hasMoreRef.current = true;
-
-        loadPersonnelPage({ reset: true });
-      }
     } catch (error) {
       setFormError(
         error?.data?.message ||
@@ -791,21 +302,18 @@ export default function LeaveManagement() {
     }
   };
 
+  // --------------------------------------------------
+  // Leave delete
+  // --------------------------------------------------
 
-  // --------------------------------------------------
-  // Helpers
-  // --------------------------------------------------
   const handleDeleteLeave = async () => {
     if (!deleteModal.leaveId) return;
 
     try {
       await deleteLeave(deleteModal.leaveId).unwrap();
 
-      setLeaveRecords((previous) =>
-        previous.filter(
-          (leave) => leave.leave_id !== deleteModal.leaveId
-        )
-      );
+      await loadPersonLeaves(selectedPerson.personnel_id);
+      await loadPersonnelPage({ reset: true });
 
       dispatch(dashboardApi.util.invalidateTags(["Dashboard"]));
 
@@ -814,64 +322,67 @@ export default function LeaveManagement() {
         open: false,
         leaveId: null,
       });
-
-      // Refresh filtered personnel results.
-      if (leaveFromDate && leaveToDate) {
-        setPersonnel([]);
-        setPersonnelHasMore(true);
-        setPersonnelTotal(null);
-
-        cursorRef.current = null;
-        hasMoreRef.current = true;
-
-        loadPersonnelPage({ reset: true });
-      }
     } catch (error) {
-      setLeaveError(
+      console.error("Unable to delete leave record:", error);
+      window.alert(
         error?.data?.message ||
         "Unable to delete leave record."
       );
     }
   };
-  const formatDate = (date) => {
-    if (!date) return "-";
+const getPersonnelImageUrl = (imagePath) => {
+  if (!imagePath) return "";
+  if (/^https?:\/\//i.test(imagePath)) return imagePath;
 
-    const parsed = new Date(
-      `${String(date).slice(0, 10)}T00:00:00`
-    );
+  const apiUrl = "http://localhost:4000/api/";
+  const serverOrigin = apiUrl.replace(/\/api\/?$/, "");
+  return `${serverOrigin}${imagePath.startsWith("/") ? "" : "/"}${imagePath}`;
+};
+  // --------------------------------------------------
+  // Export personnel leave report
+  // --------------------------------------------------
 
-    return parsed.toLocaleDateString("en-IN", {
-      day: "2-digit",
-      month: "short",
-      year: "numeric",
-    });
+  const handleExportExcel = async () => {
+    if (dateError) {
+      window.alert(dateError);
+      return;
+    }
+
+    try {
+      const blob = await exportPersonnelLeavesExcel({
+        search: search.trim(),
+        from_date: leaveFromDate || "",
+        to_date: leaveToDate || "",
+        batch_no: selectedBatch || undefined,
+      }).unwrap();
+
+      const downloadUrl = window.URL.createObjectURL(blob);
+      const link = document.createElement("a");
+
+      link.href = downloadUrl;
+      link.download = "personnel-leave-report.xlsx";
+
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+
+      window.setTimeout(() => {
+        window.URL.revokeObjectURL(downloadUrl);
+      }, 1000);
+    } catch (error) {
+      console.error("Personnel leave Excel export failed:", error);
+
+      window.alert(
+        error?.data?.message ||
+        "Unable to download the personnel leave report. Please try again."
+      );
+    }
   };
 
   // --------------------------------------------------
   // Render
   // --------------------------------------------------
-  // Prevent background page scrolling while Manage panel is open
-  // Prevent background scrolling while Manage panel is open
-  useEffect(() => {
-    if (!selectedPerson) return;
 
-    const body = document.body;
-    const html = document.documentElement;
-
-    const previousBodyOverflow = body.style.overflow;
-    const previousHtmlOverflow = html.style.overflow;
-    const previousBodyPaddingRight = body.style.paddingRight;
-
-    // Prevent background scrolling
-    body.style.overflow = "hidden";
-    html.style.overflow = "hidden";
-
-    return () => {
-      body.style.overflow = previousBodyOverflow;
-      html.style.overflow = previousHtmlOverflow;
-      body.style.paddingRight = previousBodyPaddingRight;
-    };
-  }, [selectedPerson]);
   return (
     <div className="flex h-full min-h-0 flex-col gap-3 overflow-hidden bg-gray-50 p-3 md:p-4">
 
@@ -892,17 +403,29 @@ export default function LeaveManagement() {
         {/* Search and filters */}
 
         <div className="shrink-0 space-y-3 border-b p-3">
-          <div>
-            <h2 className="text-base font-semibold text-gray-800">
-              Personnel Records
-            </h2>
+          <div className="flex w-full items-center justify-between gap-4">
+            <div>
+              <h2 className="text-base font-semibold text-gray-800">
+                Personnel Records
+              </h2>
 
-            <p className="text-xs text-gray-500">
-              Select a person to manage their biodata and leave records.
-            </p>
+              <p className="text-xs text-gray-500">
+                Select a person to manage their leave records.
+              </p>
+            </div>
+
+            <button
+              type="button"
+              onClick={handleExportExcel}
+              disabled={isExportingExcel || Boolean(dateError)}
+              className="inline-flex shrink-0 cursor-pointer items-center justify-center gap-2 rounded-lg bg-green-600 px-5 py-3 text-sm font-semibold text-white shadow-sm transition hover:bg-green-700 disabled:cursor-not-allowed disabled:opacity-60"
+            >
+              <FileSpreadsheet size={19} />
+              {isExportingExcel ? "Generating..." : "Excel Report"}
+            </button>
           </div>
 
-          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 xl:grid-cols-[1.3fr_1fr_1fr_auto]">
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 xl:grid-cols-[1.3fr_1fr_1fr_1fr_auto]">
 
             {/* Search */}
             <div>
@@ -921,9 +444,77 @@ export default function LeaveManagement() {
                   value={search}
                   onChange={(event) => setSearch(event.target.value)}
                   placeholder="Search"
-                  className="w-full rounded-lg border py-2 pl-10 pr-3 text-sm outline-none focus:border-red-400 focus:ring-2 focus:ring-red-100"
+                  className="h-10 w-full rounded-lg border py-0 pl-10 pr-3 text-sm outline-none focus:border-red-400 focus:ring-2 focus:ring-red-100"
                 />
               </div>
+            </div>
+
+            {/* Batch filter */}
+            <div>
+              <label className="mb-1 block text-[11px] font-medium text-gray-700">
+                Filter by Batch
+              </label>
+
+     
+<Select
+                value={selectedBatch || "all"}
+                onValueChange={(value) =>
+                  setSelectedBatch(value === "all" ? "" : value)
+                }
+                disabled={batchesLoading}
+              >
+                <SelectTrigger className="!h-10 min-h-10 w-full rounded-lg border bg-white px-3 text-sm">
+                  <SelectValue
+                    placeholder={
+                      batchesLoading ? "Loading batches..." : "All Batches"
+                    }
+                  />
+                </SelectTrigger>
+
+                <SelectContent
+                  position="popper"
+                  align="start"
+                  side="bottom"
+                  sideOffset={4}
+                  avoidCollisions
+                  collisionPadding={8}
+                  className="z-[9999] w-[var(--radix-select-trigger-width)]"
+                >
+                  <SelectItem value="all">
+                    <span className="flex w-full items-center justify-between gap-4">
+                      <span>All Batches</span>
+                      {/* <span className="text-xs text-gray-500">
+                        {batches.reduce(
+                          (total, batch) =>
+                            total + Number(batch.total_personnel || 0),
+                          0
+                        )} personnel
+                      </span> */}
+                    </span>
+                  </SelectItem>
+
+                  {batches.map((batch) => (
+                    <SelectItem
+                      key={batch.batch_no}
+                      value={String(batch.batch_no)}
+                    >
+                      <span className="flex w-full items-center justify-between gap-4">
+                        <span>{batch.batch_no}</span>
+                        {/* <span className="whitespace-nowrap text-xs text-gray-500">
+                          {batch.total_personnel} personnel
+                        </span> */}
+                      </span>
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+
+
+              {batchesError && (
+                <p className="mt-1 text-[11px] text-red-600">
+                  Unable to load batch numbers.
+                </p>
+              )}
             </div>
 
             {/* Leave From Date */}
@@ -937,7 +528,7 @@ export default function LeaveManagement() {
                 value={leaveFromDate}
                 max={leaveToDate || undefined}
                 onChange={(event) => setLeaveFromDate(event.target.value)}
-                className="w-full rounded-lg border px-3 py-2 text-sm outline-none focus:border-red-400 focus:ring-2 focus:ring-red-100"
+                className="h-10 w-full rounded-lg border px-3 py-0 text-sm outline-none focus:border-red-400 focus:ring-2 focus:ring-red-100"
               />
             </div>
 
@@ -952,7 +543,7 @@ export default function LeaveManagement() {
                 value={leaveToDate}
                 min={leaveFromDate || undefined}
                 onChange={(event) => setLeaveToDate(event.target.value)}
-                className="w-full rounded-lg border px-3 py-2 text-sm outline-none focus:border-red-400 focus:ring-2 focus:ring-red-100"
+                className="h-10 w-full rounded-lg border px-3 py-0 text-sm outline-none focus:border-red-400 focus:ring-2 focus:ring-red-100"
               />
             </div>
 
@@ -960,9 +551,12 @@ export default function LeaveManagement() {
             <div className="flex items-end">
               <button
                 type="button"
-                onClick={clearFilters}
-                disabled={!search && !leaveFromDate && !leaveToDate}
-                className="inline-flex w-full items-center justify-center gap-2 rounded-lg border px-4 py-2 text-sm text-gray-600 transition hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-40 sm:w-auto"
+                onClick={() => {
+                  setSelectedBatch("");
+                  clearFilters();
+                }}
+                disabled={!hasFilters && !selectedBatch}
+                className="inline-flex h-10 w-full cursor-pointer items-center justify-center gap-2 rounded-lg border px-4 text-sm text-gray-600 transition hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-40 sm:w-auto"
               >
                 <RotateCcw size={15} />
                 Clear
@@ -970,10 +564,16 @@ export default function LeaveManagement() {
             </div>
           </div>
 
-          {(leaveFromDate || leaveToDate) && (
+          {dateError && (
+            <p className="rounded-lg bg-red-50 px-3 py-2 text-xs text-red-600">
+              {dateError}
+            </p>
+          )}
+
+          {!dateError && rangeLabel && (
             <p className="text-xs text-gray-500">
               <CalendarDays size={13} className="mr-1 inline" />
-              Showing personnel who have leave overlapping the selected date range.
+              Showing personnel who have leave records {rangeLabel}.
             </p>
           )}
 
@@ -984,20 +584,16 @@ export default function LeaveManagement() {
           )}
         </div>
 
-
-        {/* Results count */}
-
-
         {/* Horizontal scroll area */}
         <div className="min-h-0 flex-1 overflow-x-auto overflow-y-hidden">
-          <div className="flex h-full min-w-[900px] flex-col">
+          <div className="flex h-full min-w-[1000px] flex-col">
 
             {/* Table header */}
             <div className="shrink-0 border-b bg-gray-50">
-              <div className="grid grid-cols-[70px_1.5fr_1fr_1fr_1.3fr_120px] px-4 py-2 text-xs font-semibold uppercase text-gray-700">
+              <div className="grid grid-cols-[70px_100px_1.5fr_1fr_1fr_1.3fr_120px] px-4 py-2 text-xs font-semibold uppercase text-gray-700">
                 <div>Sl. No.</div>
+                <div>Batch No.</div>
                 <div>Name</div>
-
                 <div>WBP ID</div>
                 <div>District</div>
                 <div>Recruited Unit</div>
@@ -1007,81 +603,116 @@ export default function LeaveManagement() {
 
             {/* Virtual personnel list */}
             <div className="min-h-0 flex-1 overflow-hidden">
-              <VirtualList
-                items={personnel}
-                estimateSize={48}
-                overscan={8}
-                getItemKey={(person, index) =>
-                  person.personnel_id ?? index
-                }
-                emptyMessage={
-                  personnelLoadingMore
-                    ? "Loading personnel..."
-                    : "No personnel records found."
-                }
-                hasMore={
-                  personnelHasMore && !personnelLoadError
-                }
-                isLoadingMore={personnelLoadingMore}
-                onEndReached={loadPersonnelPage}
-                endThreshold={10}
-                loadingText="Loading more personnel..."
-                renderItem={(person) => (
-                  <div
-                    className="grid h-[48px] grid-cols-[70px_1.5fr_1fr_1fr_1.3fr_120px] items-center border-b px-4 transition-colors hover:bg-gray-50"
-                    key={person.personnel_id}
-                  >
-                    <div className="text-sm text-gray-600">
-                      {person.serial_no ?? "-"}
-                    </div>
-                    <div
-                      className="min-w-0"
-                      title={person.name || "-"}
-                    >
-                      <p className="truncate text-sm font-medium text-gray-800">
-                        {person.name || "-"}
-                      </p>
+    <VirtualList
+        items={personnel}
+        estimateSize={48}
+        overscan={8}
+        getItemKey={(person, index) =>
+            person.personnel_id ?? index
+        }
+        emptyMessage={
+            personnelLoadingMore
+                ? "Loading personnel..."
+                : "No personnel records found."
+        }
+        hasMore={
+            personnelHasMore && !personnelLoadError
+        }
+        isLoadingMore={personnelLoadingMore}
+        onEndReached={loadPersonnelPage}
+        endThreshold={10}
+        loadingText="Loading more personnel..."
+        renderItem={(person) => (
+            <div
+                className="grid h-[48px] grid-cols-[minmax(0,70px)_minmax(0,100px)_minmax(0,1.5fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(0,1.3fr)_120px] items-center border-b px-4 transition-colors hover:bg-gray-50"
+                key={person.personnel_id}
+            >
+                {/* Serial Number */}
+                <div
+                    className="min-w-0 truncate pr-2 text-sm text-gray-600"
+                    title={String(person.serial_no ?? "-")}
+                >
+                    {person.serial_no ?? "-"}
+                </div>
 
-                      <p
+                {/* Batch Number */}
+                <div
+                    className="min-w-0 truncate pr-2 text-sm text-gray-600"
+                    title={String(person.batch_no ?? "-")}
+                >
+                    {person.batch_no ?? "-"}
+                </div>
+
+                {/* Name + Punishment Icon + PTS */}
+                <div className="min-w-0 overflow-hidden">
+                    <div className="flex min-w-0 items-center gap-1.5">
+                        <p
+                            className="min-w-0 truncate text-sm font-medium text-gray-800"
+                            title={person.name || "-"}
+                        >
+                            {person.name || "-"}
+                        </p>
+
+                        {Number(person.punishment_count) > 2 && (
+                            <span
+                                title={`${person.punishment_count} punishment records`}
+                                className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-lg bg-red-100 text-red-700"
+                            >
+                                <ShieldAlert
+                                    size={17}
+                                    strokeWidth={2.5}
+                                />
+                            </span>
+                        )}
+                    </div>
+
+                    <p
                         className="truncate text-[11px] text-gray-400"
                         title={`PTS: ${person.pts_chest_no || "-"}`}
-                      >
+                    >
                         PTS: {person.pts_chest_no || "-"}
-                      </p>
-                    </div>
+                    </p>
+                </div>
 
-                    <div className="text-sm text-gray-600" title={person.wbp_id || "-"}>
-                      {person.wbp_id || "-"}
-                    </div>
+                {/* WBP ID */}
+                <div
+                    className="min-w-0 truncate pr-2 text-sm text-gray-600"
+                    title={person.wbp_id || "-"}
+                >
+                    {person.wbp_id || "-"}
+                </div>
 
-                    <div
-                      className="truncate pr-2 text-sm text-gray-600"
-                      title={person.home_district || "-"}
-                    >
-                      {person.home_district || "-"}
-                    </div>
+                {/* Home District */}
+                <div
+                    className="min-w-0 truncate pr-2 text-sm text-gray-600"
+                    title={person.home_district || "-"}
+                >
+                    {person.home_district || "-"}
+                </div>
 
-                    <div
-                      className="truncate pr-2 text-sm text-gray-600"
-                      title={person.recruited_unit || "-"}
-                    >
-                      {person.recruited_unit || "-"}
-                    </div>
+                {/* Recruited Unit */}
+                <div
+                    className="min-w-0 truncate pr-2 text-sm text-gray-600"
+                    title={person.recruited_unit || "-"}
+                >
+                    {person.recruited_unit || "-"}
+                </div>
 
-                    <div className="text-center">
-                      <button
+                {/* Manage Leave */}
+                <div className="flex justify-center">
+                    <button
                         type="button"
                         onClick={() => openManageLeave(person)}
-                        className="inline-flex items-center gap-1 cursor-pointer rounded-lg px-2 py-1 text-xs font-medium text-red-600 transition hover:bg-red-50"
-                      >
+                        className="inline-flex cursor-pointer items-center gap-1 rounded-lg px-2 py-1 text-xs font-medium text-red-600 transition hover:bg-red-50"
+                    >
                         Manage
                         <ChevronRight size={14} />
-                      </button>
-                    </div>
-                  </div>
-                )}
-              />
+                    </button>
+                </div>
             </div>
+        )}
+    />
+</div>
           </div>
         </div>
 
@@ -1096,10 +727,7 @@ export default function LeaveManagement() {
           {personnelLoadError && (
             <button
               type="button"
-              onClick={() => {
-                setPersonnelLoadError("");
-                loadPersonnelPage({ reset: !personnel.length });
-              }}
+              onClick={retryPersonnel}
               className="ml-2 text-red-600 underline"
             >
               Retry
@@ -1109,7 +737,7 @@ export default function LeaveManagement() {
       </div>
 
       {/* ------------------------------------------------
-          Personnel side panel
+          Leave management side panel
       ------------------------------------------------ */}
 
       {selectedPerson && (
@@ -1118,7 +746,7 @@ export default function LeaveManagement() {
           {/* Overlay */}
           <div
             className="absolute inset-0 bg-black/40"
-            onClick={() => setSelectedPerson(null)}
+            onClick={closeManagePanel}
           />
 
           {/* Panel */}
@@ -1128,18 +756,18 @@ export default function LeaveManagement() {
             <div className="sticky top-0 z-20 flex items-center justify-between border-b bg-white px-5 py-4">
               <div>
                 <h2 className="text-lg font-bold text-gray-800">
-                  Manage Personnel
+                  Manage Leave
                 </h2>
 
                 <p className="mt-1 text-xs text-gray-500">
-                  Personnel biodata and leave management
+                  Personnel leave management
                 </p>
               </div>
 
               <button
                 type="button"
-                onClick={() => setSelectedPerson(null)}
-                className="rounded-lg cursor-pointer p-2 text-gray-500 hover:bg-gray-100"
+                onClick={closeManagePanel}
+                className="cursor-pointer rounded-lg p-2 text-gray-500 hover:bg-gray-100"
               >
                 <X size={20} />
               </button>
@@ -1148,162 +776,75 @@ export default function LeaveManagement() {
             {/* Panel content */}
             <div className="min-h-0 flex-1 space-y-6 overflow-y-auto overscroll-contain p-5">
 
-              {/* Personnel summary */}
-              {!showPersonnelForm && (
-                <div className="rounded-xl border bg-gray-50 p-4">
-                  <div className="flex items-start justify-between gap-3">
-                    <div className="flex min-w-0 items-center gap-3">
-                      <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-red-100 text-lg font-bold text-red-600">
-                        {selectedPerson.name?.charAt(0)}
-                      </div>
-
-                      <div className="min-w-0">
-                        <h3 className="truncate font-semibold text-gray-800">
-                          {selectedPerson.name}
-                        </h3>
-
-                        <p className="mt-1 text-xs text-gray-500">
-                          {selectedPerson.wbp_id || "No WBP ID"}
-                        </p>
-                      </div>
-                    </div>
-                  </div>
-
-                  <div className="mt-5 grid grid-cols-2 gap-4">
-                    <div className="flex items-start gap-2">
-                      <MapPin
-                        size={16}
-                        className="mt-0.5 text-gray-400"
-                      />
-
-                      <div>
-                        <p className="text-xs text-gray-400">
-                          Home District
-                        </p>
-
-                        <p className="text-sm font-medium text-gray-700">
-                          {selectedPerson.home_district || "-"}
-                        </p>
-                      </div>
+              {/* Personnel summary (read-only) */}
+              <div className="rounded-xl border bg-gray-50 p-4">
+                <div className="flex items-start justify-between gap-3">
+                  <div className="flex min-w-0 items-center gap-3">
+                    <div className="h-11 w-11 shrink-0 overflow-hidden rounded-full bg-red-100 text-lg font-bold text-red-600">
+                      {selectedPerson.personnel_image ? (
+                        <img
+                          src={getPersonnelImageUrl(selectedPerson.personnel_image)}
+                          alt={`${selectedPerson.name || "Personnel"} profile`}
+                          className="h-full w-full object-cover"
+                        />
+                      ) : (
+                        <div className="flex h-full w-full items-center justify-center">
+                          <UserRound size={18} />
+                        </div>
+                      )}
                     </div>
 
-                    <div className="flex items-start gap-2">
-                      <Building2
-                        size={16}
-                        className="mt-0.5 text-gray-400"
-                      />
-
-                      <div>
-                        <p className="text-xs text-gray-400">
-                          Recruited Unit
-                        </p>
-
-                        <p className="text-sm font-medium text-gray-700">
-                          {selectedPerson.recruited_unit || "-"}
-                        </p>
-                      </div>
-                    </div>
-                  </div>
-
-                  <button
-                    type="button"
-                    onClick={openPersonnelEditForm}
-                    className="mt-5 inline-flex cursor-pointer w-full items-center justify-center gap-2 rounded-lg bg-blue-50 px-3 py-2.5 text-sm font-medium text-blue-600 transition hover:bg-blue-100"
-                  >
-                    <Pencil size={15} />
-                    Edit Personnel Details
-                  </button>
-                </div>
-              )}
-
-              {/* Personnel edit form */}
-              {showPersonnelForm && (
-                <form
-                  onSubmit={handleSavePersonnel}
-                  className="space-y-5  pb-4"
-                >
-                  <div className="flex items-center justify-between">
-                    <div>
-                      <button
-                        type="button"
-                        onClick={() => setShowPersonnelForm(false)}
-                        className="mb-2 inline-flex items-center gap-1 text-xs text-gray-500 hover:text-gray-800"
-                      >
-                        <ArrowLeft size={14} />
-                        Back to personnel
-                      </button>
-
-                      <h3 className="text-lg font-semibold text-gray-800">
-                        Edit Personnel Details
+                    <div className="min-w-0">
+                      <h3 className="truncate font-semibold text-gray-800">
+                        {selectedPerson.name}
                       </h3>
 
                       <p className="mt-1 text-xs text-gray-500">
-                        Update all biodata information.
+                        {selectedPerson.wbp_id || "No WBP ID"}
                       </p>
                     </div>
+                  </div>
+                </div>
 
-                    <div className="rounded-lg bg-blue-50 p-2 text-blue-600">
-                      <UserRound size={20} />
+                <div className="mt-5 grid grid-cols-2 gap-4">
+                  <div className="flex items-start gap-2">
+                    <MapPin
+                      size={16}
+                      className="mt-0.5 text-gray-400"
+                    />
+
+                    <div>
+                      <p className="text-xs text-gray-400">
+                        Home District
+                      </p>
+
+                      <p className="text-sm font-medium text-gray-700">
+                        {selectedPerson.home_district || "-"}
+                      </p>
                     </div>
                   </div>
 
-                  {personnelSections.map((section, index) => (
-                    <div
-                      key={section.title}
-                      className="space-y-4 rounded-xl border p-4"
-                    >
-                      <div>
-                        <h4 className="text-sm font-semibold text-gray-800">
-                          {index + 1}. {section.title}
-                        </h4>
+                  <div className="flex items-start gap-2">
+                    <Building2
+                      size={16}
+                      className="mt-0.5 text-gray-400"
+                    />
 
-                        <p className="mt-1 text-xs text-gray-400">
-                          {section.description}
-                        </p>
-                      </div>
+                    <div>
+                      <p className="text-xs text-gray-400">
+                        Recruited Unit
+                      </p>
 
-                      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                        {section.fields.map((field) => (
-                          <FormField
-                            key={field.name}
-                            field={field}
-                            value={personnelForm[field.name]}
-                            onChange={handlePersonnelChange}
-                          />
-                        ))}
-                      </div>
+                      <p className="text-sm font-medium text-gray-700">
+                        {selectedPerson.recruited_unit || "-"}
+                      </p>
                     </div>
-                  ))}
-
-                  {personnelFormError && (
-                    <p className="rounded-lg bg-red-50 p-3 text-sm text-red-600">
-                      {personnelFormError}
-                    </p>
-                  )}
-
-                  <div className="flex justify-end gap-3 border-t bg-white py-4">
-                    <button
-                      type="button"
-                      onClick={() => setShowPersonnelForm(false)}
-                      className="rounded-lg border px-4 py-2.5 text-sm text-gray-600 hover:bg-gray-50"
-                    >
-                      Cancel
-                    </button>
-
-                    <button
-                      type="submit"
-                      disabled={isSavingPersonnel}
-                      className="inline-flex cursor-pointer items-center gap-2 rounded-lg bg-red-500 px-5 py-2.5 text-sm font-medium text-white hover:bg-red-600 disabled:opacity-60"
-                    >
-                      <Save size={16} />
-                      {isSavingPersonnel ? "Saving..." : "Save Personnel"}
-                    </button>
                   </div>
-                </form>
-              )}
+                </div>
+              </div>
 
               {/* Add leave button */}
-              {!showForm && !showPersonnelForm && (
+              {!showForm && (
                 <button
                   type="button"
                   onClick={openAddForm}
@@ -1339,7 +880,7 @@ export default function LeaveManagement() {
                         setShowForm(false);
                         setEditingLeaveId(null);
                       }}
-                      className="text-gray-400 hover:text-gray-700"
+                      className="cursor-pointer text-gray-400 hover:text-gray-700"
                     >
                       <X size={18} />
                     </button>
@@ -1385,25 +926,11 @@ export default function LeaveManagement() {
                       </label>
 
                       <div className="flex gap-2">
-
-                        {/* <input
-  type="text"
-  name="from_time"
-  value={form.from_time}
-  onChange={handleFormChange}
-    onBlur={handleTimeBlur}
-  placeholder="HH:MM"
-  maxLength={5}
-  inputMode="numeric"
-  autoComplete="off"
-  className="min-w-0 flex-1 rounded-lg border px-3 py-2.5 text-sm outline-none focus:ring-2 focus:ring-red-100"
-/> */}
                         <select
                           name="from_time_period"
                           value={form.from_time_period}
                           onChange={handleFormChange}
-                          // disabled={!form.from_time}
-                          className="w-24 rounded-lg border bg-white px-3 py-2.5 text-sm outline-none focus:ring-2 focus:ring-red-100 disabled:bg-gray-100 disabled:text-gray-400"
+                          className="w-24 rounded-lg border bg-white px-3 py-2.5 text-sm outline-none focus:ring-2 focus:ring-red-100"
                         >
                           <option value="AM">AM</option>
                           <option value="PM">PM</option>
@@ -1417,25 +944,11 @@ export default function LeaveManagement() {
                       </label>
 
                       <div className="flex gap-2">
-                        {/*                        
-                                             <input
-  type="text"
-  name="to_time"
-  value={form.to_time}
-  onChange={handleFormChange}
-    onBlur={handleTimeBlur}
-  placeholder="HH:MM"
-  maxLength={5}
-  inputMode="numeric"
-  autoComplete="off"
-  className="min-w-0 flex-1 rounded-lg border px-3 py-2.5 text-sm outline-none focus:ring-2 focus:ring-red-100"
-/> */}
                         <select
                           name="to_time_period"
                           value={form.to_time_period}
                           onChange={handleFormChange}
-                          // disabled={!form.to_time}
-                          className="w-24 rounded-lg border bg-white px-3 py-2.5 text-sm outline-none focus:ring-2 focus:ring-red-100 disabled:bg-gray-100 disabled:text-gray-400"
+                          className="w-24 rounded-lg border bg-white px-3 py-2.5 text-sm outline-none focus:ring-2 focus:ring-red-100"
                         >
                           <option value="AM">AM</option>
                           <option value="PM">PM</option>
@@ -1474,7 +987,7 @@ export default function LeaveManagement() {
                         setShowForm(false);
                         setEditingLeaveId(null);
                       }}
-                      className="rounded-lg border px-4 py-2.5 text-sm text-gray-600 hover:bg-gray-50"
+                      className="cursor-pointer rounded-lg border px-4 py-2.5 text-sm text-gray-600 hover:bg-gray-50"
                     >
                       Cancel
                     </button>
@@ -1482,7 +995,7 @@ export default function LeaveManagement() {
                     <button
                       type="submit"
                       disabled={isAddingLeave || isUpdatingLeave}
-                      className="rounded-lg bg-red-500 px-5 py-2.5 text-sm font-medium text-white hover:bg-red-600 disabled:opacity-60"
+                      className="cursor-pointer rounded-lg bg-red-500 px-5 py-2.5 text-sm font-medium text-white hover:bg-red-600 disabled:opacity-60"
                     >
                       {isAddingLeave || isUpdatingLeave
                         ? "Saving..."
@@ -1495,141 +1008,133 @@ export default function LeaveManagement() {
               )}
 
               {/* Leave history */}
-              {!showPersonnelForm && (
-                <div>
-                  <div className="mb-4 flex items-center justify-between">
-                    <div>
-                      <h3 className="font-semibold text-gray-800">
-                        Leave History
-                      </h3>
+              <div>
+                <div className="mb-4 flex items-center justify-between">
+                  <div>
+                    <h3 className="font-semibold text-gray-800">
+                      Leave History
+                    </h3>
 
-                      <p className="mt-1 text-xs text-gray-500">
-                        {leaveRecords.length} leave records
-                      </p>
-                    </div>
-
-                    <div className="rounded-lg bg-orange-50 p-2 text-orange-600">
-                      <CalendarDays size={20} />
-                    </div>
+                    <p className="mt-1 text-xs text-gray-500">
+                      {leaveRecords.length} leave records
+                    </p>
                   </div>
 
-                  {leaveLoading ? (
-                    <div className="rounded-xl border py-10 text-center text-sm text-gray-500">
-                      Loading leave history...
-                    </div>
-                  ) : leaveError ? (
-                    <div className="rounded-xl border border-red-100 bg-red-50 p-4 text-sm text-red-600">
-                      {leaveError}
-                    </div>
-                  ) : leaveRecords.length === 0 ? (
-                    <div className="rounded-xl border border-dashed py-10 text-center">
-                      <FileText
-                        size={30}
-                        className="mx-auto mb-2 text-gray-300"
-                      />
+                  <div className="rounded-lg bg-orange-50 p-2 text-orange-600">
+                    <CalendarDays size={20} />
+                  </div>
+                </div>
 
-                      <p className="text-xs text-gray-500">
-                        No leave records found.
-                      </p>
-                    </div>
-                  ) : (
-                    <div className="space-y-3">
-                      {[...leaveRecords]
-                        .sort((a, b) =>
-                          String(b.from_date).localeCompare(
-                            String(a.from_date)
-                          )
+                {leaveLoading ? (
+                  <div className="rounded-xl border py-10 text-center text-sm text-gray-500">
+                    Loading leave history...
+                  </div>
+                ) : leaveError ? (
+                  <div className="rounded-xl border border-red-100 bg-red-50 p-4 text-sm text-red-600">
+                    {leaveError}
+                  </div>
+                ) : leaveRecords.length === 0 ? (
+                  <div className="rounded-xl border border-dashed py-10 text-center">
+                    <FileText
+                      size={30}
+                      className="mx-auto mb-2 text-gray-300"
+                    />
+
+                    <p className="text-xs text-gray-500">
+                      No leave records found.
+                    </p>
+                  </div>
+                ) : (
+                  <div className="space-y-3">
+                    {[...leaveRecords]
+                      .sort((a, b) =>
+                        String(b.from_date).localeCompare(
+                          String(a.from_date)
                         )
-                        .map((leave) => (
-                          <div
-                            key={leave.leave_id}
-                            className="rounded-xl border p-4 transition hover:border-gray-300"
-                          >
-                            <div className="flex items-start justify-between gap-3">
-                              <div>
-                                <div className="flex items-center gap-2 text-sm text-gray-700">
-                                  <CalendarDays
-                                    size={15}
-                                    className="text-gray-400"
-                                  />
+                      )
+                      .map((leave) => (
+                        <div
+                          key={leave.leave_id}
+                          className="rounded-xl border p-4 transition hover:border-gray-300"
+                        >
+                          <div className="flex items-start justify-between gap-3">
+                            <div>
+                              <div className="flex items-center gap-2 text-sm text-gray-700">
+                                <CalendarDays
+                                  size={15}
+                                  className="text-gray-400"
+                                />
 
+                                <span>
+                                  {formatDate(leave.from_date)}
+
+                                  {String(leave.from_date).slice(0, 10) !==
+                                    String(leave.to_date).slice(0, 10)
+                                    ? ` - ${formatDate(leave.to_date)}`
+                                    : ""}
+                                </span>
+                              </div>
+
+                              {(leave.from_time || leave.to_time) && (
+                                <div className="mt-2 flex items-center gap-2 text-xs text-gray-500">
+                                  <Clock size={14} />
                                   <span>
-                                    {formatDate(leave.from_date)}
-
-                                    {String(leave.from_date).slice(0, 10) !==
-                                      String(leave.to_date).slice(0, 10)
-                                      ? ` - ${formatDate(leave.to_date)}`
-                                      : ""}
+                                    {leave.from_time_period || "-"} to{" "}
+                                    {leave.to_time_period || "-"}
                                   </span>
                                 </div>
-
-                                {(leave.from_time || leave.to_time) && (
-                                  // <div className="mt-2 flex items-center gap-2 text-xs text-gray-500">
-                                  //   <Clock size={14} />
-
-                                  //   <span>
-                                  //     {formatTime12Hour(leave.from_time) || "-"} to{" "}
-                                  //     {formatTime12Hour(leave.to_time) || "-"}
-                                  //   </span>
-                                  // </div>
-                                  <div className="mt-2 flex items-center gap-2 text-xs text-gray-500">
-                                    <Clock size={14} />
-                                    <span>
-                                      {leave.from_time_period || "-"} to {leave.to_time_period || "-"}
-                                    </span>
-                                  </div>
-                                )}
-                              </div>
-
-                              <div className="flex items-center gap-1">
-                                <button
-                                  type="button"
-                                  onClick={() => openEditForm(leave)}
-                                  className="flex cursor-pointer items-center gap-1 rounded-lg px-3 py-2 text-xs text-blue-600 hover:bg-blue-50"
-                                >
-                                  <Pencil size={14} />
-                                  Edit
-                                </button>
-
-                                <button
-                                  type="button"
-                                  onClick={() =>
-                                    setDeleteModal({
-                                      open: true,
-                                      leaveId: leave.leave_id,
-                                    })
-                                  }
-                                  className="cursor-pointer rounded-lg px-2 py-2 text-xs text-red-600 hover:bg-red-50"
-                                >
-                                  Delete
-                                </button>
-                              </div>
+                              )}
                             </div>
 
-                            <div className="mt-3 border-t pt-3">
-                              <p className="mb-1 text-[11px] font-semibold uppercase tracking-wide text-gray-400">
-                                Remarks
-                              </p>
-
-                              <p
-                                className="break-words text-sm leading-5 text-gray-700"
-                                title={leave.remarks || ""}
+                            <div className="flex items-center gap-1">
+                              <button
+                                type="button"
+                                onClick={() => openEditForm(leave)}
+                                className="flex cursor-pointer items-center gap-1 rounded-lg px-3 py-2 text-xs text-blue-600 hover:bg-blue-50"
                               >
-                                {String(leave.remarks || "").length > 140
-                                  ? `${String(leave.remarks).slice(0, 140)}...`
-                                  : leave.remarks || "-"}
-                              </p>
+                                <Pencil size={14} />
+                                Edit
+                              </button>
+
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setDeleteModal({
+                                    open: true,
+                                    leaveId: leave.leave_id,
+                                  })
+                                }
+                                className="cursor-pointer rounded-lg px-2 py-2 text-xs text-red-600 hover:bg-red-50"
+                              >
+                                Delete
+                              </button>
                             </div>
                           </div>
-                        ))}
-                    </div>
-                  )}
-                </div>
-              )}
+
+                          <div className="mt-3 border-t pt-3">
+                            <p className="mb-1 text-[11px] font-semibold uppercase tracking-wide text-gray-400">
+                              Remarks
+                            </p>
+
+                            <p
+                              className="break-words text-sm leading-5 text-gray-700"
+                              title={leave.remarks || ""}
+                            >
+                              {String(leave.remarks || "").length > 140
+                                ? `${String(leave.remarks).slice(0, 140)}...`
+                                : leave.remarks || "-"}
+                            </p>
+                          </div>
+                        </div>
+                      ))}
+                  </div>
+                )}
+              </div>
             </div>
           </div>
         </div>
       )}
+
       <DeleteAlertModal
         open={deleteModal.open}
         onClose={() =>
@@ -1643,6 +1148,5 @@ export default function LeaveManagement() {
         itemName="this leave record"
       />
     </div>
-
   );
 }

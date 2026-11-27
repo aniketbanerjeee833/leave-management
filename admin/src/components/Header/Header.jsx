@@ -1,14 +1,10 @@
-
 // src/components/Header.jsx
 
-import { useRef } from "react";
 import { Menu, LogOut } from "lucide-react";
 import { toast } from "react-toastify";
 import { useAdminLogoutMutation } from "@/redux/api/userApi";
 
 export default function Header({ setMobileOpen }) {
-  const profileRef = useRef(null);
-
   const [logoutUser, { isLoading: isAdminLogoutLoading }] =
     useAdminLogoutMutation();
 
@@ -28,10 +24,14 @@ export default function Header({ setMobileOpen }) {
 
   return (
     <header className="sticky top-0 z-30 w-full border-b border-gray-200 bg-white shadow-sm">
-      <div className="relative flex h-14 items-center justify-between px-4 sm:px-6">
+      {/*
+        Small screens: [menu] [title (shrinks/truncates)] [avatar + logout]
+        Large screens: three equal columns so the title is truly centred
+      */}
+      <div className="grid h-14 grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-2 px-3 sm:gap-3 sm:px-6 lg:grid-cols-[1fr_auto_1fr]">
 
         {/* Left: Mobile menu */}
-        <div className="flex items-center gap-3">
+        <div className="flex items-center">
           <button
             type="button"
             onClick={() => setMobileOpen(true)}
@@ -42,31 +42,32 @@ export default function Header({ setMobileOpen }) {
           </button>
         </div>
 
-        {/* Centre: Training name */}
-        <h1 className="absolute left-1/2 -translate-x-1/2 whitespace-nowrap text-lg font-bold text-black sm:text-xl">
-          TRAINING
+        {/* Centre: Title */}
+        <h1 className="min-w-0 truncate text-center text-sm font-bold text-black sm:text-lg lg:text-xl">
+          TRAINEE MANAGEMENT
         </h1>
 
-        {/* Right: Admin profile and logout */}
-        <div className="flex items-center gap-1 sm:gap-2">
-          <div
-            ref={profileRef}
-            className="flex items-center gap-2"
-          >
-            <div className="flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-full bg-green-500 text-sm font-bold text-white">
-              A
-            </div>
-
-            <button
-              type="button"
-              onClick={handleLogout}
-              disabled={isAdminLogoutLoading}
-              className="flex items-center gap-2 rounded-lg px-3 py-2 text-sm text-red-600 transition-colors hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-50"
-            >
-              <LogOut size={15} />
-              {isAdminLogoutLoading ? "Logging out..." : "Logout"}
-            </button>
+        {/* Right: Admin avatar and logout */}
+        <div className="flex items-center justify-end gap-1 sm:gap-2">
+          <div className="flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-full bg-green-500 text-sm font-bold text-white">
+            A
           </div>
+
+          <button
+            type="button"
+            onClick={handleLogout}
+            disabled={isAdminLogoutLoading}
+            aria-label="Logout"
+            title="Logout"
+            className="flex flex-shrink-0 items-center gap-2 rounded-lg p-2 text-sm text-red-600 transition-colors hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-50 sm:px-3"
+          >
+            <LogOut size={16} />
+
+            {/* Text hidden on phones to save space */}
+            <span className="hidden sm:inline">
+              {isAdminLogoutLoading ? "Logging out..." : "Logout"}
+            </span>
+          </button>
         </div>
 
       </div>

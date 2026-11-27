@@ -1,3 +1,4 @@
+
 import React, { useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useDispatch } from "react-redux";
@@ -13,6 +14,7 @@ import {
   CheckCircle2,
   Users,
   Loader2,
+  RefreshCw,
 } from "lucide-react";
 
 import { useUploadPersonnelExcelMutation } from "@/redux/api/uploadApi";
@@ -22,6 +24,7 @@ const TEMPLATE_URL = "/assets/personnel_import_template.xlsx";
 
 const ORIGINAL_HEADERS = [
   "Sl. \nNo.",
+  "Batch No.",
   "PTS Chest No.",
   "SVSPA Allotted RC/LRC No",
   "Name of the RC/LRC",
@@ -53,6 +56,7 @@ const ORIGINAL_HEADERS = [
 
 const COLUMN_KEYS = [
   "serial_no",
+  "batch_no",
   "pts_chest_no",
   "svspa_allotted_rc_lrc_no",
   "name",
@@ -84,11 +88,10 @@ const COLUMN_KEYS = [
 
 const normalizeHeader = (value) =>
   String(value ?? "")
+    .toLowerCase()
     .replace(/\r?\n/g, " ")
-    .replace(/\s+/g, " ")
-    .trim()
-    .toLowerCase();
-
+    .replace(/[^a-z0-9]/g, "")
+    .trim();
 // Supports DD/MM/YY and DD/MM/YYYY.
 // 00-26 => 2000-2026
 // 27-99 => 1927-1999
@@ -212,6 +215,13 @@ const validateRows = (rows) => {
       );
     }
 
+    // Batch No. is mandatory for every personnel record.
+    if (!row.batch_no) {
+      errors.push(
+        `Row ${excelRowNumber}: Batch No. is required.`
+      );
+    }
+
     if (
       row.date_of_birth &&
       !parseDob(row.date_of_birth).valid
@@ -221,14 +231,19 @@ const validateRows = (rows) => {
       );
     }
 
-    if (
-      row.mobile_no &&
-      !/^[0-9+\-\s]{7,20}$/.test(row.mobile_no)
-    ) {
-      errors.push(
-        `Row ${excelRowNumber}: Mobile No. is invalid.`
-      );
-    }
+  if (row.mobile_no) {
+  const mobile = String(row.mobile_no)
+    .trim()
+    .replace(/[\s\-+]/g, "");
+
+  // Accept 10-digit Indian mobile numbers
+  // Also accept numbers with country code 91.
+  if (!/^(?:91)?[0-9]{10}$/.test(mobile)) {
+    errors.push(
+      `Row ${excelRowNumber}: Mobile No. is invalid.`
+    );
+  }
+}
   });
 
   return errors;
@@ -288,9 +303,18 @@ const parseExcelFile = async (file) => {
     .map((row) => {
       const record = {};
 
+      // COLUMN_KEYS.forEach((key, index) => {
+      //   record[key] = normalizeCellValue(row[index]);
+      // });
       COLUMN_KEYS.forEach((key, index) => {
-        record[key] = normalizeCellValue(row[index]);
-      });
+  let value = normalizeCellValue(row[index]);
+
+  if (key === "mobile_no" && value) {
+    value = value.replace(/[\s\-+]/g, "");
+  }
+
+  record[key] = value;
+});
 
       // Normalize DOB before validation.
       if (record.date_of_birth) {
@@ -353,6 +377,7 @@ const UploadPersonnel = ({ personnel = [] }) => {
 
   const [isValidated, setIsValidated] = useState(false);
   const [errorMessage, setErrorMessage] = useState("");
+  const [importFailed, setImportFailed] = useState(false);
 
   const resetUpload = () => {
     setSelectedFile(null);
@@ -361,6 +386,7 @@ const UploadPersonnel = ({ personnel = [] }) => {
     setRowErrors([]);
     setIsValidated(false);
     setErrorMessage("");
+    setImportFailed(false);
 
     if (fileInputRef.current) {
       fileInputRef.current.value = "";
@@ -373,6 +399,7 @@ const UploadPersonnel = ({ personnel = [] }) => {
     setHeaderErrors([]);
     setRowErrors([]);
     setIsValidated(false);
+    setImportFailed(false);
 
     if (!file) return;
 
@@ -464,8 +491,11 @@ const UploadPersonnel = ({ personnel = [] }) => {
 
     try {
       setErrorMessage("");
+      setImportFailed(false);
 
-      // Upload original Excel file.
+      // Upload the same selected Excel file. If the request fails,
+      // selectedFile and isValidated remain unchanged so the user can retry.
+
       await uploadPersonnelExcel(selectedFile).unwrap();
 
       // Invalidate cached personnel and leave lists.
@@ -481,6 +511,9 @@ const UploadPersonnel = ({ personnel = [] }) => {
     } catch (error) {
       console.error("Personnel import error:", error);
 
+      // Keep the selected file and validation state.
+      // The same Import button becomes Retry Import; no page refresh needed.
+      setImportFailed(true);
       setErrorMessage(
         error?.data?.message ||
           error?.error ||
@@ -495,41 +528,13 @@ const UploadPersonnel = ({ personnel = [] }) => {
       {/* Heading */}
       <div>
         <h1 className="text-2xl font-bold text-gray-900">
-          Upload  Database
+          Upload Database
         </h1>
 
         <p className="mt-1 text-sm text-gray-500">
           Manage personnel biodata and import records from Excel.
         </p>
       </div>
-
-      {/* Statistics */}
-      {/* <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-        <StatCard
-          title="Total Personnel"
-          value={personnel.length}
-          icon={Users}
-          description="Total personnel records"
-        />
-
-        <StatCard
-          title="Active Personnel"
-          value={
-            personnel.filter(
-              (person) => person.is_active !== 0
-            ).length
-          }
-          icon={CheckCircle2}
-          description="Currently active records"
-        />
-
-        <StatCard
-          title="Excel Records"
-          value={totalRows}
-          icon={FileSpreadsheet}
-          description="Records detected in selected file"
-        />
-      </div> */}
 
       {/* Download and Upload */}
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
@@ -546,18 +551,17 @@ const UploadPersonnel = ({ personnel = [] }) => {
               </h2>
 
               <p className="mt-1 text-sm text-gray-500">
-                Download the original  format before
-                preparing your personnel records.
+                Download the original format before preparing your personnel records.
               </p>
             </div>
           </div>
 
           <div className="mt-auto pt-6">
             <a
-    href={TEMPLATE_URL}
-    download="personnel_import_template.xlsx"
-    className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-green-600 px-4 py-2.5 text-sm font-medium text-white transition hover:bg-green-700"
->
+              href={TEMPLATE_URL}
+              download="personnel_import_template.xlsx"
+              className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-green-600 px-4 py-2.5 text-sm font-medium text-white transition hover:bg-green-700"
+            >
               <Download className="h-4 w-4" />
               Download Sample Excel
             </a>
@@ -573,11 +577,11 @@ const UploadPersonnel = ({ personnel = [] }) => {
 
             <div>
               <h2 className="font-semibold text-gray-900">
-                Upload  Excel
+                Upload Excel
               </h2>
 
               <p className="mt-1 text-sm text-gray-500">
-                Select your completed  Excel file.
+                Select your completed Excel file.
               </p>
             </div>
           </div>
@@ -677,11 +681,22 @@ const UploadPersonnel = ({ personnel = [] }) => {
                   </>
                 ) : (
                   <>
-                    <Upload className="h-4 w-4" />
-                    Import 
+                    {importFailed ? (
+                      <RefreshCw className="h-4 w-4" />
+                    ) : (
+                      <Upload className="h-4 w-4" />
+                    )}
+                    {importFailed ? "Retry Import" : "Import"}
                   </>
                 )}
               </button>
+
+              {importFailed && (
+                <p className="mt-2 text-center text-xs text-red-600">
+                  Import did not complete. Your selected file is still available.
+                  Click Retry Import to try again without selecting the file again.
+                </p>
+              )}
             </div>
           )}
 
