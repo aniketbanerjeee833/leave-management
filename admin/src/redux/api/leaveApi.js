@@ -4,7 +4,7 @@ export const leaveApi = createApi({
     reducerPath: "leaveApi",
 
     baseQuery: fetchBaseQuery({
-        baseUrl: "http://localhost:4000/api/",
+        baseUrl: "http://192.168.1.45:4000/api/",
         credentials: "include",
     }),
 
@@ -17,9 +17,9 @@ export const leaveApi = createApi({
         // =========================
 
         // Get all personnel with cursor pagination and filters
-       
+
         // Update personnel
-  
+
 
         // =========================
         // LEAVE APIs
@@ -70,6 +70,17 @@ export const leaveApi = createApi({
                 { type: "Leave", id: "LIST" },
             ],
         }),
+        addBulkLeaves: builder.mutation({
+            query: (body) => ({
+                url: "admin/leaves/bulk",
+                method: "POST",
+                body,
+            }),
+
+            invalidatesTags: [
+                { type: "Leave", id: "LIST" },
+            ],
+        }),
 
         // Update leave
         updateLeave: builder.mutation({
@@ -98,13 +109,13 @@ export const leaveApi = createApi({
             ],
         }),
         exportPersonnelLeavesExcel: builder.query({
-    query: (params = {}) => ({
-        url: "admin/leaves/export/excel",
-        method: "GET",
-        params,
-        responseHandler: (response) => response.blob(),
-    }),
-}),
+            query: (params = {}) => ({
+                url: "admin/leaves/export/excel",
+                method: "GET",
+                params,
+                responseHandler: (response) => response.blob(),
+            }),
+        }),
 
     }),
 });
@@ -140,18 +151,19 @@ function getArrayFromResponse(result, possibleKeys = []) {
 
 export const {
     // Personnel
-   
+
 
     // Leaves
     useGetAllLeavesQuery,
-   
+
     useLazyGetAllLeavesQuery,
     useGetLeaveByIdQuery,
     useLazyGetLeaveByIdQuery,
     useAddLeaveMutation,
+    useAddBulkLeavesMutation,
     useUpdateLeaveMutation,
     useDeleteLeaveMutation,
-     useLazyExportPersonnelLeavesExcelQuery,
-     
+    useLazyExportPersonnelLeavesExcelQuery,
+
 
 } = leaveApi;

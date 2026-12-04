@@ -81,6 +81,28 @@ const validateRewardData = ({
     return null;
 };
 
+const validateBulkRewardData = ({
+    reward_date,
+    purpose,
+}) => {
+    if (!isValidDate(reward_date)) {
+        return "Valid reward date is required in YYYY-MM-DD format.";
+    }
+
+    if (
+        typeof purpose !== "string" ||
+        !purpose.trim()
+    ) {
+        return "Reward purpose is required.";
+    }
+
+    if (purpose.trim().length > 5000) {
+        return "Reward purpose cannot exceed 5000 characters.";
+    }
+
+    return null;
+};
+
 // ==================================================
 // GET ALL REWARDS - CURSOR PAGINATION
 // ==================================================
@@ -447,6 +469,177 @@ const addReward = async (req, res, next) => {
         next(error);
     }
 };
+// ==================================================
+// ADD BULK REWARDS
+// ==================================================
+
+
+const addBulkRewards = async (req, res, next) => {
+    let connection;
+
+    try {
+        const {
+            personnel_ids,
+            all_personnel,
+            reward_date,
+            purpose,
+        } = req.body;
+
+        // Validate reward fields
+        const validationError = validateBulkRewardData({
+            reward_date,
+            purpose,
+        });
+
+        if (validationError) {
+            return res.status(400).json({
+                success: false,
+                message: validationError,
+            });
+        }
+
+        if (typeof purpose !== "string" || !purpose.trim()) {
+            return res.status(400).json({
+                success: false,
+                message: "Purpose is required.",
+            });
+        }
+
+        const cleanPurpose = purpose.trim();
+
+        connection = await pool.getConnection();
+        await connection.beginTransaction();
+
+        let inserted = 0;
+
+        // -----------------------------------------
+        // OPTION 1: ALL PERSONNEL
+        // -----------------------------------------
+        if (all_personnel === true) {
+            const [result] = await connection.query(
+                `
+                    INSERT INTO personnel_rewards (
+                        personnel_id,
+                        reward_date,
+                        purpose
+                    )
+                    SELECT
+                        personnel_id,
+                        ?,
+                        ?
+                    FROM personnel
+                `,
+                [reward_date, cleanPurpose]
+            );
+
+            inserted = result.affectedRows;
+        }
+
+        // -----------------------------------------
+        // OPTION 2: SELECTED PERSONNEL
+        // -----------------------------------------
+        else {
+            if (
+                !Array.isArray(personnel_ids) ||
+                personnel_ids.length === 0
+            ) {
+                await connection.rollback();
+
+                return res.status(400).json({
+                    success: false,
+                    message: "Select at least one personnel.",
+                });
+            }
+
+            const ids = [
+                ...new Set(personnel_ids.map(String)),
+            ];
+
+            if (ids.some((id) => !/^[1-9]\d*$/.test(id))) {
+                await connection.rollback();
+
+                return res.status(400).json({
+                    success: false,
+                    message: "Invalid personnel ID in selection.",
+                });
+            }
+
+            const numericIds = ids.map(Number);
+
+            const [existing] = await connection.query(
+                `
+                    SELECT personnel_id
+                    FROM personnel
+                    WHERE personnel_id IN (?)
+                `,
+                [numericIds]
+            );
+
+            if (existing.length !== numericIds.length) {
+                await connection.rollback();
+
+                return res.status(404).json({
+                    success: false,
+                    message: "Some selected personnel records were not found.",
+                });
+            }
+
+            const rows = numericIds.map((id) => [
+                id,
+                reward_date,
+                cleanPurpose,
+            ]);
+
+            const [result] = await connection.query(
+                `
+                    INSERT INTO personnel_rewards (
+                        personnel_id,
+                        reward_date,
+                        purpose
+                    )
+                    VALUES ?
+                `,
+                [rows]
+            );
+
+            inserted = result.affectedRows;
+        }
+
+        if (inserted === 0) {
+            await connection.rollback();
+
+            return res.status(404).json({
+                success: false,
+                message: "No personnel records found.",
+            });
+        }
+
+        await connection.commit();
+
+        return res.status(201).json({
+            success: true,
+            message: `Reward added for ${inserted} personnel.`,
+            data: {
+                inserted,
+                all_personnel: all_personnel === true,
+            },
+        });
+
+    } catch (error) {
+        if (connection) {
+            try {
+                await connection.rollback();
+            } catch (rollbackError) {
+                console.error("Reward rollback failed:", rollbackError);
+            }
+        }
+
+        next(error);
+
+    } finally {
+        if (connection) connection.release();
+    }
+};
 
 // ==================================================
 // UPDATE REWARD
@@ -608,9 +801,22 @@ const exportRewardsExcel = async (req, res, next) => {
         const values = [];
 
         // Search by personnel name only (same as frontend)
-        if (typeof search === "string" && search.trim()) {
-            conditions.push("p.name LIKE ?");
-            values.push(`${search.trim()}%`);
+        // if (typeof search === "string" && search.trim()) {
+        //     conditions.push("p.name LIKE ?");
+        //     values.push(`${search.trim()}%`);
+        // }
+
+         if (typeof search === "string" && search.trim()) {
+            const searchValue = `${search.trim()}%`;
+
+            conditions.push(`
+        (
+            p.name LIKE ?
+            OR p.pts_chest_no LIKE ?
+        )
+    `);
+
+            values.push(searchValue, searchValue);
         }
 
         // Validate date filters
@@ -660,9 +866,7 @@ const exportRewardsExcel = async (req, res, next) => {
     p.pts_chest_no,
     p.wbp_id,
     p.name,
-    p.mobile_no,
-    p.home_district,
-    p.home_police_station,
+  
     p.recruited_unit,
 
     pr.reward_id,
@@ -683,17 +887,19 @@ ORDER BY
             `,
             values
         );
-
+//   p.mobile_no,
+//     p.home_district,
+//     p.home_police_station,
         // Format records for Excel
         const formattedRows = rows.map((record) => ({
             serial_no: record.serial_no ?? "",
             // personnel_id: record.personnel_id ?? "",
             name: record.name ?? "",
-            mobile_no: record.mobile_no ?? "",
+            //mobile_no: record.mobile_no ?? "",
             wbp_id: record.wbp_id ?? "",
             pts_chest_no: record.pts_chest_no ?? "",
-            home_district: record.home_district ?? "",
-            home_police_station: record.home_police_station ?? "",
+            //home_district: record.home_district ?? "",
+            //home_police_station: record.home_police_station ?? "",
             recruited_unit: record.recruited_unit ?? "",
          
             reward_date: record.reward_date ?? "",
@@ -710,15 +916,15 @@ ORDER BY
                 { header: "Sl. No.", key: "serial_no", width: 12 },
                 // { header: "Personnel ID", key: "personnel_id", width: 15 },
                 { header: "Name", key: "name", width: 25 },
-                { header: "Mobile No.", key: "mobile_no", width: 18 },
+                // { header: "Mobile No.", key: "mobile_no", width: 18 },
                 { header: "WBP ID", key: "wbp_id", width: 18 },
                 { header: "PTS Chest No.", key: "pts_chest_no", width: 18 },
-                { header: "District", key: "home_district", width: 20 },
-                {
-                    header: "Home Police Station",
-                    key: "home_police_station",
-                    width: 25,
-                },
+                // { header: "District", key: "home_district", width: 20 },
+                // {
+                //     header: "Home Police Station",
+                //     key: "home_police_station",
+                //     width: 25,
+                // },
                 {
                     header: "Recruited Unit",
                     key: "recruited_unit",
@@ -738,7 +944,8 @@ export {
     getAllRewards,
     getRewardById,
     addReward,
+    addBulkRewards,
     updateReward,
     deleteReward,
-    exportRewardsExcel
+    exportRewardsExcel,
 };

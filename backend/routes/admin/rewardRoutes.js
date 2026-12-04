@@ -7,6 +7,7 @@ import {
     updateReward,
     deleteReward,
     exportRewardsExcel,
+    addBulkRewards,
 } from "../../controllers/admin/rewardController.js";
 
 import userAuth from "../../middleware/userAuth.js";
@@ -21,6 +22,7 @@ const router = express.Router();
 
 router.get("/", userAuth, adminAuth, getAllRewards);
 router.get("/export/excel", userAuth, adminAuth, exportRewardsExcel);
+router.post("/bulk", userAuth, adminAuth, addBulkRewards);
 router.get("/:reward_id", userAuth, adminAuth, getRewardById);
 
 router.post("/", userAuth, adminAuth, addReward);

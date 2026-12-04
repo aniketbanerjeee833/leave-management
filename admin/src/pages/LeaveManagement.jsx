@@ -1,4 +1,5 @@
 
+
 import { useEffect, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { useDispatch } from "react-redux";
@@ -18,24 +19,22 @@ import {
   RotateCcw,
   ShieldAlert,
   FileSpreadsheet,
+  Layers,
+  Users,
 } from "lucide-react";
 
 import { dashboardApi } from "@/redux/api/dashboardApi";
 
 import {
-  
-
-
-  
   useLazyGetPersonnelByIdQuery,
   useGetPersonnelBatchesQuery,
 } from "@/redux/api/personnelApi";
 import {
+  useAddBulkLeavesMutation,
   useAddLeaveMutation,
   useDeleteLeaveMutation,
   useLazyExportPersonnelLeavesExcelQuery,
   useLazyGetAllLeavesQuery,
-  
   useUpdateLeaveMutation,
 } from "@/redux/api/leaveApi";
 import {
@@ -47,6 +46,7 @@ import {
 } from "@/components/ui/select";
 
 import DeleteAlertModal from "@/components/Modal/DeleteAlertModal";
+import BulkAddModal from "@/components/Modal/BulkAddModal";
 
 import usePersonnelList from "@/hooks/usePersonnelList";
 import usePersonRecords from "@/hooks/usePersonRecords";
@@ -55,7 +55,6 @@ import useLockBodyScroll from "@/hooks/useLockBodyScroll";
 import {
   getRecord,
   formatDate,
-  
 } from "@/utils/recordHelpers";
 
 const emptyLeaveForm = {
@@ -131,6 +130,20 @@ export default function LeaveManagement() {
 
   const [selectedPerson, setSelectedPerson] = useState(null);
 
+  // ---------------- Bulk leave ----------------
+
+  const [showBulkModal, setShowBulkModal] = useState(false);
+  const [notice, setNotice] = useState("");
+
+  // Hide the success message after a few seconds.
+  useEffect(() => {
+    if (!notice) return;
+
+    const timer = setTimeout(() => setNotice(""), 5000);
+
+    return () => clearTimeout(timer);
+  }, [notice]);
+
   // ---------------- Leave form ----------------
 
   const [form, setForm] = useState(emptyLeaveForm);
@@ -151,7 +164,8 @@ export default function LeaveManagement() {
     exportPersonnelLeavesExcel,
     { isFetching: isExportingExcel },
   ] = useLazyExportPersonnelLeavesExcelQuery();
-
+const [addBulkLeaves] =
+    useAddBulkLeavesMutation();
   const [addLeave, { isLoading: isAddingLeave }] =
     useAddLeaveMutation();
 
@@ -173,6 +187,19 @@ export default function LeaveManagement() {
 
   // Lock background scrolling while the side panel is open.
   useLockBodyScroll(Boolean(selectedPerson));
+
+  // --------------------------------------------------
+  // Bulk leave saved
+  // --------------------------------------------------
+
+  const handleBulkSaved = async (result) => {
+    setShowBulkModal(false);
+    setNotice(result?.message || "Leave added successfully.");
+
+    await loadPersonnelPage({ reset: true });
+
+    dispatch(dashboardApi.util.invalidateTags(["Dashboard"]));
+  };
 
   // --------------------------------------------------
   // Open / close leave management panel
@@ -330,14 +357,16 @@ export default function LeaveManagement() {
       );
     }
   };
-const getPersonnelImageUrl = (imagePath) => {
-  if (!imagePath) return "";
-  if (/^https?:\/\//i.test(imagePath)) return imagePath;
 
-  const apiUrl = "http://localhost:4000/api/";
-  const serverOrigin = apiUrl.replace(/\/api\/?$/, "");
-  return `${serverOrigin}${imagePath.startsWith("/") ? "" : "/"}${imagePath}`;
-};
+  const getPersonnelImageUrl = (imagePath) => {
+    if (!imagePath) return "";
+    if (/^https?:\/\//i.test(imagePath)) return imagePath;
+
+    const apiUrl = "http://192.168.1.45:4000/api/";
+    const serverOrigin = apiUrl.replace(/\/api\/?$/, "");
+    return `${serverOrigin}${imagePath.startsWith("/") ? "" : "/"}${imagePath}`;
+  };
+
   // --------------------------------------------------
   // Export personnel leave report
   // --------------------------------------------------
@@ -360,7 +389,7 @@ const getPersonnelImageUrl = (imagePath) => {
       const link = document.createElement("a");
 
       link.href = downloadUrl;
-      link.download = "personnel-leave-report.xlsx";
+      link.download = "leave-report.xlsx";
 
       document.body.appendChild(link);
       link.click();
@@ -384,17 +413,19 @@ const getPersonnelImageUrl = (imagePath) => {
   // --------------------------------------------------
 
   return (
-    <div className="flex h-full min-h-0 flex-col gap-3 overflow-hidden bg-gray-50 p-3 md:p-4">
+    <div className="flex h-full min-h-0 flex-col gap-2 overflow-hidden bg-gray-50 p-2 sm:gap-3 sm:p-3 md:p-4">
 
       {/* Page heading */}
-      <div className="shrink-0">
-        <h1 className="text-xl font-bold text-gray-800">
-          Leave Management
-        </h1>
+      <div className="flex shrink-0 items-center justify-between gap-2">
+        <div className="min-w-0">
+          <h1 className="text-lg font-bold text-gray-800 sm:text-xl">
+            Leave Management
+          </h1>
 
-        <p className="mt-1 text-sm text-gray-500">
-          Manage personnel leave records and history.
-        </p>
+          <p className="mt-0.5 hidden text-xs text-gray-500 sm:mt-1 sm:block sm:text-sm">
+            Manage personnel leave records and history.
+          </p>
+        </div>
       </div>
 
       {/* Personnel table */}
@@ -402,10 +433,11 @@ const getPersonnelImageUrl = (imagePath) => {
 
         {/* Search and filters */}
 
-        <div className="shrink-0 space-y-3 border-b p-3">
-          <div className="flex w-full items-center justify-between gap-4">
+        <div className="shrink-0 space-y-1.5 border-b p-2 sm:space-y-3 sm:p-3">
+            <div className="grid grid-cols-1 items-center gap-2 sm:grid-cols-2 sm:gap-4">
+          {/* <div className="flex w-full flex-wrap items-center justify-between gap-3"> */}
             <div>
-              <h2 className="text-base font-semibold text-gray-800">
+              <h2 className="text-sm font-semibold text-gray-800 sm:text-base">
                 Personnel Records
               </h2>
 
@@ -414,18 +446,30 @@ const getPersonnelImageUrl = (imagePath) => {
               </p>
             </div>
 
-            <button
-              type="button"
-              onClick={handleExportExcel}
-              disabled={isExportingExcel || Boolean(dateError)}
-              className="inline-flex shrink-0 cursor-pointer items-center justify-center gap-2 rounded-lg bg-green-600 px-5 py-3 text-sm font-semibold text-white shadow-sm transition hover:bg-green-700 disabled:cursor-not-allowed disabled:opacity-60"
-            >
-              <FileSpreadsheet size={19} />
-              {isExportingExcel ? "Generating..." : "Excel Report"}
-            </button>
+            <div className="flex shrink-0 flex-row gap-2 sm:justify-end">
+            {/* //className="flex shrink-0 flex-wrap items-center gap-2" */}
+              <button
+                type="button"
+                onClick={() => setShowBulkModal(true)}
+                className="inline-flex min-w-0 flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-lg bg-red-500 px-2 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-red-600 sm:flex-none sm:gap-2 sm:px-4 sm:py-2.5 sm:text-sm"
+              >
+                <Users size={16} className="shrink-0 sm:h-[19px] sm:w-[19px]" />
+                Add Bulk Leave
+              </button>
+
+              <button
+                type="button"
+                onClick={handleExportExcel}
+                disabled={isExportingExcel || Boolean(dateError)}
+                className="inline-flex min-w-0 flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-lg bg-green-600 px-2 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-green-700 disabled:cursor-not-allowed disabled:opacity-60 sm:flex-none sm:gap-2 sm:px-4 sm:py-2.5 sm:text-sm"
+              >
+                <FileSpreadsheet size={16} className="shrink-0 sm:h-[19px] sm:w-[19px]" />
+                {isExportingExcel ? "Generating..." : "Excel Report"}
+              </button>
+            </div>
           </div>
 
-          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 xl:grid-cols-[1.3fr_1fr_1fr_1fr_auto]">
+          <div className="grid grid-cols-2 gap-2 sm:grid-cols-2 xl:grid-cols-[1.3fr_1fr_1fr_1fr_auto]">
 
             {/* Search */}
             <div>
@@ -433,7 +477,7 @@ const getPersonnelImageUrl = (imagePath) => {
                 Search Personnel
               </label>
 
-              <div className="relative">
+              <div className="relative min-w-0">
                 <Search
                   size={18}
                   className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-700"
@@ -444,7 +488,7 @@ const getPersonnelImageUrl = (imagePath) => {
                   value={search}
                   onChange={(event) => setSearch(event.target.value)}
                   placeholder="Search"
-                  className="h-10 w-full rounded-lg border py-0 pl-10 pr-3 text-sm outline-none focus:border-red-400 focus:ring-2 focus:ring-red-100"
+                  className="h-10 w-full min-w-0 rounded-lg border bg-white px-3 py-2 pl-10 text-xs outline-none focus:border-red-400 focus:ring-2 focus:ring-red-100 sm:text-sm"
                 />
               </div>
             </div>
@@ -455,15 +499,14 @@ const getPersonnelImageUrl = (imagePath) => {
                 Filter by Batch
               </label>
 
-     
-<Select
+              <Select
                 value={selectedBatch || "all"}
                 onValueChange={(value) =>
                   setSelectedBatch(value === "all" ? "" : value)
                 }
                 disabled={batchesLoading}
               >
-                <SelectTrigger className="!h-10 min-h-10 w-full rounded-lg border bg-white px-3 text-sm">
+                <SelectTrigger className="!h-10 min-h-10 w-full min-w-0 rounded-lg border bg-white px-3 text-xs sm:text-sm">
                   <SelectValue
                     placeholder={
                       batchesLoading ? "Loading batches..." : "All Batches"
@@ -483,13 +526,6 @@ const getPersonnelImageUrl = (imagePath) => {
                   <SelectItem value="all">
                     <span className="flex w-full items-center justify-between gap-4">
                       <span>All Batches</span>
-                      {/* <span className="text-xs text-gray-500">
-                        {batches.reduce(
-                          (total, batch) =>
-                            total + Number(batch.total_personnel || 0),
-                          0
-                        )} personnel
-                      </span> */}
                     </span>
                   </SelectItem>
 
@@ -500,15 +536,11 @@ const getPersonnelImageUrl = (imagePath) => {
                     >
                       <span className="flex w-full items-center justify-between gap-4">
                         <span>{batch.batch_no}</span>
-                        {/* <span className="whitespace-nowrap text-xs text-gray-500">
-                          {batch.total_personnel} personnel
-                        </span> */}
                       </span>
                     </SelectItem>
                   ))}
                 </SelectContent>
               </Select>
-
 
               {batchesError && (
                 <p className="mt-1 text-[11px] text-red-600">
@@ -528,7 +560,7 @@ const getPersonnelImageUrl = (imagePath) => {
                 value={leaveFromDate}
                 max={leaveToDate || undefined}
                 onChange={(event) => setLeaveFromDate(event.target.value)}
-                className="h-10 w-full rounded-lg border px-3 py-0 text-sm outline-none focus:border-red-400 focus:ring-2 focus:ring-red-100"
+                className="h-10 w-full min-w-0 rounded-lg border bg-white px-2 py-0 text-xs outline-none focus:border-red-400 focus:ring-2 focus:ring-red-100 sm:px-3 sm:text-sm"
               />
             </div>
 
@@ -543,7 +575,7 @@ const getPersonnelImageUrl = (imagePath) => {
                 value={leaveToDate}
                 min={leaveFromDate || undefined}
                 onChange={(event) => setLeaveToDate(event.target.value)}
-                className="h-10 w-full rounded-lg border px-3 py-0 text-sm outline-none focus:border-red-400 focus:ring-2 focus:ring-red-100"
+                className="h-10 w-full min-w-0 rounded-lg border bg-white px-2 py-0 text-xs outline-none focus:border-red-400 focus:ring-2 focus:ring-red-100 sm:px-3 sm:text-sm"
               />
             </div>
 
@@ -556,7 +588,7 @@ const getPersonnelImageUrl = (imagePath) => {
                   clearFilters();
                 }}
                 disabled={!hasFilters && !selectedBatch}
-                className="inline-flex h-10 w-full cursor-pointer items-center justify-center gap-2 rounded-lg border px-4 text-sm text-gray-600 transition hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-40 sm:w-auto"
+                className="inline-flex h-10 w-full cursor-pointer items-center justify-center gap-2 rounded-lg border px-3 text-xs text-gray-600 transition hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-40 sm:w-auto sm:px-4 sm:text-sm"
               >
                 <RotateCcw size={15} />
                 Clear
@@ -584,18 +616,33 @@ const getPersonnelImageUrl = (imagePath) => {
           )}
         </div>
 
+        {/* Bulk leave success message - displayed below search and filters */}
+       {notice && (
+  <div className="mx-2 mt-2 flex items-center justify-between gap-3 rounded-lg border border-green-200 bg-green-50 px-3 py-2 text-xs text-green-700 sm:mx-3 sm:mt-3 sm:text-sm">
+    <span>{notice}</span>
+
+    <button
+      type="button"
+      onClick={() => setNotice("")}
+      className="shrink-0 rounded-md p-1 text-green-700 transition hover:bg-green-100 hover:text-green-900"
+      aria-label="Dismiss notification"
+      title="Dismiss"
+    >
+      <X size={17} />
+    </button>
+  </div>
+)}
         {/* Horizontal scroll area */}
         <div className="min-h-0 flex-1 overflow-x-auto overflow-y-hidden">
-          <div className="flex h-full min-w-[1000px] flex-col">
+          <div className="flex h-full min-w-[850px] flex-col">
 
             {/* Table header */}
             <div className="shrink-0 border-b bg-gray-50">
-              <div className="grid grid-cols-[70px_100px_1.5fr_1fr_1fr_1.3fr_120px] px-4 py-2 text-xs font-semibold uppercase text-gray-700">
+              <div className="grid grid-cols-[60px_100px_minmax(220px,1.5fr)_110px_minmax(160px,1.2fr)_110px] px-2 py-2 text-[10px] font-semibold uppercase text-gray-700 sm:px-4 sm:text-xs">
                 <div>Sl. No.</div>
                 <div>Batch No.</div>
                 <div>Name</div>
                 <div>WBP ID</div>
-                <div>District</div>
                 <div>Recruited Unit</div>
                 <div className="text-center">Action</div>
               </div>
@@ -603,116 +650,108 @@ const getPersonnelImageUrl = (imagePath) => {
 
             {/* Virtual personnel list */}
             <div className="min-h-0 flex-1 overflow-hidden">
-    <VirtualList
-        items={personnel}
-        estimateSize={48}
-        overscan={8}
-        getItemKey={(person, index) =>
-            person.personnel_id ?? index
-        }
-        emptyMessage={
-            personnelLoadingMore
-                ? "Loading personnel..."
-                : "No personnel records found."
-        }
-        hasMore={
-            personnelHasMore && !personnelLoadError
-        }
-        isLoadingMore={personnelLoadingMore}
-        onEndReached={loadPersonnelPage}
-        endThreshold={10}
-        loadingText="Loading more personnel..."
-        renderItem={(person) => (
-            <div
-                className="grid h-[48px] grid-cols-[minmax(0,70px)_minmax(0,100px)_minmax(0,1.5fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(0,1.3fr)_120px] items-center border-b px-4 transition-colors hover:bg-gray-50"
-                key={person.personnel_id}
-            >
-                {/* Serial Number */}
-                <div
-                    className="min-w-0 truncate pr-2 text-sm text-gray-600"
-                    title={String(person.serial_no ?? "-")}
-                >
-                    {person.serial_no ?? "-"}
-                </div>
+              <VirtualList
+                items={personnel}
+                estimateSize={38}
+                overscan={8}
+                getItemKey={(person, index) =>
+                  person.personnel_id ?? index
+                }
+                emptyMessage={
+                  personnelLoadingMore
+                    ? "Loading personnel..."
+                    : "No personnel records found."
+                }
+                hasMore={
+                  personnelHasMore && !personnelLoadError
+                }
+                isLoadingMore={personnelLoadingMore}
+                onEndReached={loadPersonnelPage}
+                endThreshold={10}
+                loadingText="Loading more personnel..."
+                renderItem={(person) => (
+                  <div
+                    className="grid h-[38px] grid-cols-[60px_100px_minmax(220px,1.5fr)_110px_minmax(160px,1.2fr)_110px] items-center border-b px-2 text-xs transition-colors hover:bg-gray-50 sm:h-[42px] sm:px-4 sm:text-sm"
+                    key={person.personnel_id}
+                  >
+                    {/* Serial Number */}
+                    <div
+                      className="min-w-0 truncate pr-2 text-xs text-gray-600 sm:text-sm"
+                      title={String(person.serial_no ?? "-")}
+                    >
+                      {person.serial_no ?? "-"}
+                    </div>
 
-                {/* Batch Number */}
-                <div
-                    className="min-w-0 truncate pr-2 text-sm text-gray-600"
-                    title={String(person.batch_no ?? "-")}
-                >
-                    {person.batch_no ?? "-"}
-                </div>
+                    {/* Batch Number */}
+                    <div
+                      className="min-w-0 truncate pr-2 text-xs text-gray-600 sm:text-sm"
+                      title={String(person.batch_no ?? "-")}
+                    >
+                      {person.batch_no ?? "-"}
+                    </div>
 
-                {/* Name + Punishment Icon + PTS */}
-                <div className="min-w-0 overflow-hidden">
-                    <div className="flex min-w-0 items-center gap-1.5">
+                    {/* Name + Punishment Icon + PTS */}
+                    <div className="min-w-0 overflow-hidden">
+                      <div className="flex min-w-0 items-center gap-1.5">
                         <p
-                            className="min-w-0 truncate text-sm font-medium text-gray-800"
-                            title={person.name || "-"}
+                          className="min-w-0 truncate text-xs font-medium text-gray-800 sm:text-sm"
+                          title={person.name || "-"}
                         >
-                            {person.name || "-"}
+                          {person.name || "-"}
                         </p>
 
                         {Number(person.punishment_count) > 2 && (
-                            <span
-                                title={`${person.punishment_count} punishment records`}
-                                className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-lg bg-red-100 text-red-700"
-                            >
-                                <ShieldAlert
-                                    size={17}
-                                    strokeWidth={2.5}
-                                />
-                            </span>
+                          <span
+                            title={`${person.punishment_count} punishment records`}
+                            className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-lg bg-red-100 text-red-700"
+                          >
+                            <ShieldAlert
+                              size={17}
+                              strokeWidth={2.5}
+                            />
+                          </span>
                         )}
+                      </div>
+
+                      <p
+                        className="truncate text-[10px] text-gray-400 sm:text-[11px]"
+                        title={`PTS: ${person.pts_chest_no || "-"}`}
+                      >
+                        PTS: {person.pts_chest_no || "-"}
+                      </p>
                     </div>
 
-                    <p
-                        className="truncate text-[11px] text-gray-400"
-                        title={`PTS: ${person.pts_chest_no || "-"}`}
+                    {/* WBP ID */}
+                    <div
+                      className="min-w-0 truncate pr-2 text-xs text-gray-600 sm:text-sm"
+                      title={person.wbp_id || "-"}
                     >
-                        PTS: {person.pts_chest_no || "-"}
-                    </p>
-                </div>
+                      {person.wbp_id || "-"}
+                    </div>
 
-                {/* WBP ID */}
-                <div
-                    className="min-w-0 truncate pr-2 text-sm text-gray-600"
-                    title={person.wbp_id || "-"}
-                >
-                    {person.wbp_id || "-"}
-                </div>
+                    {/* Recruited Unit */}
+                    <div
+                      className="min-w-0 truncate pr-2 text-xs text-gray-600 sm:text-sm"
+                      title={person.recruited_unit || "-"}
+                    >
+                      {person.recruited_unit || "-"}
+                    </div>
 
-                {/* Home District */}
-                <div
-                    className="min-w-0 truncate pr-2 text-sm text-gray-600"
-                    title={person.home_district || "-"}
-                >
-                    {person.home_district || "-"}
-                </div>
-
-                {/* Recruited Unit */}
-                <div
-                    className="min-w-0 truncate pr-2 text-sm text-gray-600"
-                    title={person.recruited_unit || "-"}
-                >
-                    {person.recruited_unit || "-"}
-                </div>
-
-                {/* Manage Leave */}
-                <div className="flex justify-center">
-                    <button
+                    {/* Manage Leave */}
+                    <div className="flex justify-center">
+                      <button
                         type="button"
                         onClick={() => openManageLeave(person)}
-                        className="inline-flex cursor-pointer items-center gap-1 rounded-lg px-2 py-1 text-xs font-medium text-red-600 transition hover:bg-red-50"
-                    >
+                        className="inline-flex cursor-pointer items-center gap-1 rounded-lg px-1.5 py-1 text-[11px] font-medium text-red-600 transition hover:bg-red-50 sm:px-2 sm:text-xs"
+                      >
                         Manage
                         <ChevronRight size={14} />
-                    </button>
-                </div>
+                      </button>
+                    </div>
+                  </div>
+                )}
+              />
             </div>
-        )}
-    />
-</div>
           </div>
         </div>
 
@@ -753,7 +792,7 @@ const getPersonnelImageUrl = (imagePath) => {
           <div className="relative flex h-full w-full max-w-2xl flex-col overflow-hidden bg-white shadow-2xl">
 
             {/* Panel heading */}
-            <div className="sticky top-0 z-20 flex items-center justify-between border-b bg-white px-5 py-4">
+            <div className="sticky top-0 z-20 flex shrink-0 items-center justify-between border-b bg-white px-4 py-3 sm:px-5 sm:py-4">
               <div>
                 <h2 className="text-lg font-bold text-gray-800">
                   Manage Leave
@@ -774,7 +813,7 @@ const getPersonnelImageUrl = (imagePath) => {
             </div>
 
             {/* Panel content */}
-            <div className="min-h-0 flex-1 space-y-6 overflow-y-auto overscroll-contain p-5">
+            <div className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain p-3 sm:space-y-6 sm:p-5">
 
               {/* Personnel summary (read-only) */}
               <div className="rounded-xl border bg-gray-50 p-4">
@@ -800,24 +839,18 @@ const getPersonnelImageUrl = (imagePath) => {
                       </h3>
 
                       <p className="mt-1 text-xs text-gray-500">
-                        {selectedPerson.wbp_id || "No WBP ID"}
+                        WBP ID:- {selectedPerson.wbp_id || "No WBP ID"}
                       </p>
                     </div>
                   </div>
                 </div>
 
-                <div className="mt-5 grid grid-cols-2 gap-4">
+                <div className="mt-4 grid grid-cols-1 gap-3 sm:mt-5 sm:grid-cols-2 sm:gap-4">
                   <div className="flex items-start gap-2">
-                    <MapPin
-                      size={16}
-                      className="mt-0.5 text-gray-400"
-                    />
+                    <MapPin size={16} className="mt-0.5 shrink-0 text-gray-400" />
 
-                    <div>
-                      <p className="text-xs text-gray-400">
-                        Home District
-                      </p>
-
+                    <div className="min-w-0">
+                      <p className="text-xs text-gray-400">Home District</p>
                       <p className="text-sm font-medium text-gray-700">
                         {selectedPerson.home_district || "-"}
                       </p>
@@ -825,18 +858,23 @@ const getPersonnelImageUrl = (imagePath) => {
                   </div>
 
                   <div className="flex items-start gap-2">
-                    <Building2
-                      size={16}
-                      className="mt-0.5 text-gray-400"
-                    />
+                    <Building2 size={16} className="mt-0.5 shrink-0 text-gray-400" />
 
-                    <div>
-                      <p className="text-xs text-gray-400">
-                        Recruited Unit
-                      </p>
-
+                    <div className="min-w-0">
+                      <p className="text-xs text-gray-400">Recruited Unit</p>
                       <p className="text-sm font-medium text-gray-700">
                         {selectedPerson.recruited_unit || "-"}
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="flex items-start gap-2">
+                    <Layers size={16} className="mt-0.5 shrink-0 text-gray-400" />
+
+                    <div className="min-w-0">
+                      <p className="text-xs text-gray-400">Batch No.</p>
+                      <p className="text-sm font-medium text-gray-700">
+                        {selectedPerson.batch_no || "-"}
                       </p>
                     </div>
                   </div>
@@ -1134,6 +1172,74 @@ const getPersonnelImageUrl = (imagePath) => {
           </div>
         </div>
       )}
+
+      {/* Bulk leave modal (mounted fresh each time it opens) */}
+     {showBulkModal && (
+  <BulkAddModal
+    config={{
+      title: "Add Bulk Leave",
+      description: "Add the same leave record to multiple personnel.",
+      submitLabel: "Add Leave",
+      fields: [
+        {
+            name: "from_date",
+            label: "From Date",
+            type: "date",
+            required: true,
+            maxField: "to_date",
+        },
+        {
+            name: "to_date",
+            label: "To Date",
+            type: "date",
+            required: true,
+            minField: "from_date",
+        },
+        {
+            name: "from_time_period",
+            label: "From Time",
+            type: "select",
+             options: [
+            { value: "AM", label: "AM" },
+            { value: "PM", label: "PM" },
+          ],
+            initial: "AM",
+            compact: true,
+        },
+        {
+            name: "to_time_period",
+            label: "To Time",
+            type: "select",
+            options: [
+            { value: "AM", label: "AM" },
+            { value: "PM", label: "PM" },
+          ],
+            initial: "PM",
+            compact: true,
+        },
+        {
+            name: "remarks",
+            label: "Remarks",
+            type: "text",
+            required: true,
+            maxLength: 255,
+            placeholder: "Example: CL, EOL, ML",
+            full: true,
+        },
+    ],
+      validate: (values) => {
+        if (values.to_date < values.from_date) {
+          return "To Date cannot be earlier than From Date.";
+        }
+
+        return "";
+      },
+    }}
+    onSubmit={(payload) => addBulkLeaves(payload).unwrap()}
+    onClose={() => setShowBulkModal(false)}
+    onSaved={handleBulkSaved}
+  />
+)}
 
       <DeleteAlertModal
         open={deleteModal.open}

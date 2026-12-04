@@ -1,5 +1,7 @@
+
 import React from "react";
-import { Link } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
+
 import {
   Users,
   CalendarCheck,
@@ -13,7 +15,54 @@ import {
   Stethoscope,
 } from "lucide-react";
 
-import { useGetPersonnelDashboardQuery } from "@/redux/api/dashboardApi";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+
+import {
+  useGetPersonnelDashboardQuery,
+} from "@/redux/api/dashboardApi";
+
+import {
+  useGetPersonnelBatchesQuery,
+} from "@/redux/api/personnelApi";
+
+// --------------------------------------------------
+// Date helpers
+// --------------------------------------------------
+
+const formatDateForUrl = (date) => {
+  return [
+    date.getFullYear(),
+    String(date.getMonth() + 1).padStart(2, "0"),
+    String(date.getDate()).padStart(2, "0"),
+  ].join("-");
+};
+
+// Today's date
+const getTodayDate = () => {
+  return formatDateForUrl(new Date());
+};
+
+// Current month's first and last date
+const getCurrentMonthRange = () => {
+  const now = new Date();
+
+  const year = now.getFullYear();
+  const month = now.getMonth();
+
+  const fromDate = new Date(year, month, 1);
+  const toDate = new Date(year, month + 1, 0);
+
+  return {
+    from_date: formatDateForUrl(fromDate),
+    to_date: formatDateForUrl(toDate),
+  };
+};
 
 // Format MySQL DATE strings without timezone conversion.
 const formatDate = (value) => {
@@ -59,31 +108,59 @@ const formatTime12Hour = (time) => {
   });
 };
 
+// --------------------------------------------------
+// Statistic Card
+// --------------------------------------------------
+
 const StatCard = ({
   title,
   value,
   description,
   icon: Icon,
   iconClass,
-}) => (
-  <div className="rounded-xl border border-gray-200 bg-white p-4 shadow-sm transition hover:shadow-md sm:p-5">
+  to,
+}) => {
+  const content = (
     <div className="flex items-start justify-between gap-3">
       <div className="min-w-0">
-        <p className="text-sm font-medium text-gray-600">{title}</p>
+        <p className="text-sm font-medium text-gray-600 transition-colors group-hover:text-green-700">
+          {title}
+        </p>
 
-        <p className="mt-2 text-3xl font-bold tracking-tight text-gray-800">
+        <p className="mt-2 text-3xl font-bold tracking-tight text-gray-800 transition-colors group-hover:text-green-700">
           {Number(value || 0).toLocaleString("en-IN")}
         </p>
 
-        <p className="mt-1 text-xs text-gray-500">{description}</p>
+        <p className="mt-1 text-xs text-gray-500 transition-colors group-hover:text-green-600">
+          {description}
+        </p>
       </div>
 
-      <div className={`shrink-0 rounded-xl p-3 ${iconClass}`}>
+      <div
+        className={`shrink-0 rounded-xl p-3 transition-colors group-hover:bg-green-100 group-hover:text-green-700 ${iconClass}`}
+      >
         <Icon size={22} />
       </div>
     </div>
-  </div>
-);
+  );
+
+  const cardClass =
+    "group block rounded-xl border border-gray-200 bg-white p-4 shadow-sm transition-all duration-200 hover:border-green-500 hover:bg-green-50/50 hover:shadow-md hover:shadow-green-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-green-500 sm:p-5";
+
+  return to ? (
+    <Link to={to} className={cardClass}>
+      {content}
+    </Link>
+  ) : (
+    <div className={cardClass}>
+      {content}
+    </div>
+  );
+};
+
+// --------------------------------------------------
+// Section Header
+// --------------------------------------------------
 
 const SectionHeader = ({
   title,
@@ -98,7 +175,9 @@ const SectionHeader = ({
       </h2>
 
       {description && (
-        <p className="mt-1 text-xs text-gray-500">{description}</p>
+        <p className="mt-1 text-xs text-gray-500">
+          {description}
+        </p>
       )}
     </div>
 
@@ -114,6 +193,10 @@ const SectionHeader = ({
   </div>
 );
 
+// --------------------------------------------------
+// Empty State
+// --------------------------------------------------
+
 const EmptyState = ({ message }) => (
   <div className="px-4 py-10 text-center">
     <FileText size={28} className="mx-auto mb-2 text-gray-300" />
@@ -121,7 +204,89 @@ const EmptyState = ({ message }) => (
   </div>
 );
 
+// --------------------------------------------------
+// Dashboard
+// --------------------------------------------------
+
 export default function Dashboard() {
+  // ---------------- Batch filter ----------------
+
+  const [searchParams, setSearchParams] = useSearchParams();
+
+  const selectedBatch = searchParams.get("batch") || "";
+
+  const handleBatchChange = (value) => {
+    const nextParams = new URLSearchParams(searchParams);
+
+    if (value) {
+      nextParams.set("batch", value);
+    } else {
+      nextParams.delete("batch");
+    }
+
+    setSearchParams(nextParams, { replace: true });
+  };
+
+  // ---------------- Today's Leave URL ----------------
+
+  const today = getTodayDate();
+
+  const leaveTodayParams = new URLSearchParams();
+
+  leaveTodayParams.set("from_date", today);
+  leaveTodayParams.set("to_date", today);
+
+  if (selectedBatch) {
+    leaveTodayParams.set("batch_no", selectedBatch);
+  }
+
+  const leaveTodayUrl = `/leave?${leaveTodayParams.toString()}`;
+
+  // ---------------- Current Month URLs ----------------
+
+  const monthRange = getCurrentMonthRange();
+
+  const getMonthlyUrl = (path) => {
+    const params = new URLSearchParams();
+
+    params.set("from_date", monthRange.from_date);
+    params.set("to_date", monthRange.to_date);
+
+    if (selectedBatch) {
+      params.set("batch_no", selectedBatch);
+    }
+
+    return `${path}?${params.toString()}`;
+  };
+
+  const monthlyLeaveUrl = getMonthlyUrl("/leave");
+  const monthlyRewardUrl = getMonthlyUrl("/reward");
+  const monthlyPunishmentUrl = getMonthlyUrl("/punishment");
+  const monthlyMedicalUrl = getMonthlyUrl("/medical-leave");
+
+  // ---------------- Batch API ----------------
+
+  const {
+    data: batchResponse,
+    isLoading: batchesLoading,
+    isError: batchesError,
+  } = useGetPersonnelBatchesQuery();
+
+  const batches = batchResponse?.data || [];
+
+  const getBatchNo = (batch) =>
+    batch !== null && typeof batch === "object"
+      ? batch.batch_no
+      : batch;
+
+  const batchKnown =
+    !selectedBatch ||
+    batches.some(
+      (batch) => String(getBatchNo(batch)) === selectedBatch
+    );
+
+  // ---------------- Dashboard API ----------------
+
   const {
     data: response,
     isLoading,
@@ -129,11 +294,15 @@ export default function Dashboard() {
     isError,
     error,
     refetch,
-  } = useGetPersonnelDashboardQuery();
+  } = useGetPersonnelDashboardQuery({
+    batch: selectedBatch,
+  });
 
   const dashboard = response?.data || {};
   const statistics = dashboard.statistics || {};
   const todayLeaves = dashboard.todayLeaves || [];
+
+  // ---------------- Loading ----------------
 
   if (isLoading) {
     return (
@@ -146,11 +315,16 @@ export default function Dashboard() {
     );
   }
 
+  // ---------------- Error ----------------
+
   if (isError) {
     return (
       <div className="flex h-full min-h-0 items-center justify-center bg-gray-50 p-4">
         <div className="w-full max-w-md rounded-xl border border-red-100 bg-white p-6 text-center shadow-sm">
-          <AlertCircle size={30} className="mx-auto mb-3 text-red-500" />
+          <AlertCircle
+            size={30}
+            className="mx-auto mb-3 text-red-500"
+          />
 
           <h2 className="font-semibold text-gray-800">
             Unable to load
@@ -161,118 +335,215 @@ export default function Dashboard() {
               "Please check your connection and try again."}
           </p>
 
-          <button
-            type="button"
-            onClick={() => refetch()}
-            className="mt-4 rounded-lg bg-red-500 px-4 py-2 text-sm font-medium text-white hover:bg-red-600"
-          >
-            Try again
-          </button>
+          <div className="mt-4 flex items-center justify-center gap-2">
+            <button
+              type="button"
+              onClick={() => refetch()}
+              className="cursor-pointer rounded-lg bg-red-500 px-4 py-2 text-sm font-medium text-white hover:bg-red-600"
+            >
+              Try again
+            </button>
+
+            {selectedBatch && (
+              <button
+                type="button"
+                onClick={() => handleBatchChange("")}
+                className="cursor-pointer rounded-lg border border-gray-200 px-4 py-2 text-sm font-medium text-gray-600 hover:bg-gray-50"
+              >
+                Show all batches
+              </button>
+            )}
+          </div>
         </div>
       </div>
     );
   }
 
+  // ---------------- Render ----------------
+
   return (
-    /*
-      Small / medium screens: the whole page scrolls vertically,
-      so the Today's Leaves table is always reachable.
-      Large screens (lg+): page is fixed to the viewport and only the
-      table scrolls inside its card.
-    */
     <div className="flex h-full min-h-0 flex-col overflow-y-auto bg-gray-50 p-3 sm:p-4 lg:overflow-hidden lg:p-6">
       <div className="flex w-full flex-1 flex-col gap-5 lg:min-h-0 lg:overflow-hidden">
 
         {/* Page heading */}
-        <div className="flex shrink-0 flex-wrap items-center justify-between gap-3">
+
+        <div className="flex shrink-0 flex-wrap items-end justify-between gap-3">
           <div>
             <h1 className="text-xl font-bold text-gray-800 sm:text-2xl">
               Dashboard
             </h1>
 
             <p className="mt-1 text-sm text-gray-500">
-              Overview of personnel records and monthly activities.
+              {selectedBatch
+                ? `Showing records for Batch ${selectedBatch}.`
+                : "Overview of personnel records and monthly activities."}
             </p>
           </div>
 
-          <button
-            type="button"
-            onClick={() => refetch()}
-            disabled={isFetching}
-            className="inline-flex cursor-pointer items-center gap-2 rounded-lg border border-gray-200 bg-white px-3 py-2 text-sm font-medium text-gray-600 shadow-sm transition hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-60"
-          >
-            <RefreshCw
-              size={15}
-              className={isFetching ? "animate-spin" : ""}
-            />
-            Refresh
-          </button>
+          {/* Batch filter */}
+
+          <div className="w-full sm:w-[220px]">
+            <label className="mb-1 block text-[11px] font-medium text-gray-700">
+              Filter by Batch
+            </label>
+
+            <Select
+              value={selectedBatch || "all"}
+              onValueChange={(value) =>
+                handleBatchChange(value === "all" ? "" : value)
+              }
+              disabled={batchesLoading}
+            >
+              <SelectTrigger className="!h-10 min-h-10 w-full rounded-lg border bg-white px-3 text-sm">
+                <SelectValue
+                  placeholder={
+                    batchesLoading ? "Loading batches..." : "All Batches"
+                  }
+                />
+              </SelectTrigger>
+
+              <SelectContent
+                position="popper"
+                side="bottom"
+                sideOffset={4}
+                className="w-[var(--radix-select-trigger-width)]"
+              >
+                <SelectItem value="all">
+                  All Batches
+                </SelectItem>
+
+                {!batchKnown && (
+                  <SelectItem value={selectedBatch}>
+                    Batch {selectedBatch}
+                  </SelectItem>
+                )}
+
+                {batches.map((batch) => {
+                  const batchNo = getBatchNo(batch);
+
+                  if (batchNo == null) return null;
+
+                  const count =
+                    typeof batch === "object"
+                      ? batch.personnel_count
+                      : null;
+
+                  return (
+                    <SelectItem
+                      key={String(batchNo)}
+                      value={String(batchNo)}
+                    >
+                      {batchNo}
+                      {count != null ? ` (${count})` : ""}
+                    </SelectItem>
+                  );
+                })}
+              </SelectContent>
+            </Select>
+
+            {batchesError && (
+              <p className="mt-1 text-[11px] text-red-500">
+                Unable to load batches.
+              </p>
+            )}
+          </div>
         </div>
 
         {/* Six statistic cards */}
-        <section className="grid shrink-0 grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
+
+        <section
+          className={`grid shrink-0 grid-cols-1 gap-3 transition-opacity sm:grid-cols-2 xl:grid-cols-3 ${
+            isFetching ? "opacity-60" : ""
+          }`}
+        >
+          {/* Total Personnel -> Database */}
 
           <StatCard
             title="Total Personnel"
             value={statistics.totalPersonnel}
-            description="Total personnel records"
+            description="View all personnel records"
             icon={Users}
             iconClass="bg-blue-50 text-blue-600"
+            to="/database"
           />
+
+          {/* On Leave Today -> Leave Management */}
 
           <StatCard
             title="On Leave Today"
             value={statistics.onLeaveToday}
-            description="Personnel currently on leave"
+            description="View personnel on leave today"
             icon={CalendarCheck}
             iconClass="bg-orange-50 text-orange-600"
+            to={leaveTodayUrl}
           />
+
+          {/* This Month Leaves */}
 
           <StatCard
             title="This Month Leaves"
             value={statistics.monthlyLeaveRecords}
-            description="Leave records starting this month"
+            description="View this month's leave records"
             icon={CalendarDays}
             iconClass="bg-green-50 text-green-600"
+            to={monthlyLeaveUrl}
           />
 
-          <StatCard
-            title="This Month Rewards"
-            value={statistics.monthlyRewards}
-            description="Rewards recorded this month"
-            icon={Award}
-            iconClass="bg-purple-50 text-purple-600"
-          />
+          {/* This Month Punishments */}
 
           <StatCard
             title="This Month Punishments"
             value={statistics.monthlyPunishments}
-            description="Punishments recorded this month"
+            description="View this month's punishments"
             icon={ShieldAlert}
             iconClass="bg-red-50 text-red-600"
+            to={monthlyPunishmentUrl}
           />
+
+          {/* This Month Rewards */}
+
+          <StatCard
+            title="This Month Rewards"
+            value={statistics.monthlyRewards}
+            description="View this month's rewards"
+            icon={Award}
+            iconClass="bg-purple-50 text-purple-600"
+            to={monthlyRewardUrl}
+          />
+
+          {/* This Month Medical */}
 
           <StatCard
             title="This Month Medical"
             value={statistics.monthlyMedical}
-            description="Medical records starting this month"
+            description="View this month's medical records"
             icon={Stethoscope}
             iconClass="bg-teal-50 text-teal-600"
+            to={monthlyMedicalUrl}
           />
-
         </section>
 
-        {/* Today's leaves table */}
-        <section className="flex h-[420px] shrink-0 flex-col overflow-hidden lg:h-auto lg:min-h-0 lg:flex-1 lg:shrink">
+        {/* Today's Leaves table */}
+
+        <section
+          className={`flex h-[420px] shrink-0 flex-col overflow-hidden transition-opacity lg:h-auto lg:min-h-0 lg:flex-1 lg:shrink ${
+            isFetching ? "opacity-60" : ""
+          }`}
+        >
           <div className="flex min-h-0 w-full min-w-0 flex-1 flex-col overflow-hidden rounded-xl border border-gray-200 bg-white shadow-sm">
 
             <SectionHeader
               title="Today's Leaves"
-              description="Personnel currently on leave today"
-              to="/leave"
+              description={
+                selectedBatch
+                  ? `Batch ${selectedBatch} personnel currently on leave today`
+                  : "All Batches Personnel currently on leave today"
+              }
+              to={leaveTodayUrl}
             />
 
-            {/* Scrolls both ways inside the card */}
+            {/* Scrollable table */}
+
             <div className="min-h-0 flex-1 overflow-auto">
               <table className="w-full min-w-[700px] text-left">
                 <thead className="sticky top-0 z-10 bg-gray-50 text-[11px] uppercase tracking-wide text-gray-500">
@@ -299,7 +570,13 @@ export default function Dashboard() {
                   {todayLeaves.length === 0 ? (
                     <tr>
                       <td colSpan={4}>
-                        <EmptyState message="No personnel are on leave today." />
+                        <EmptyState
+                          message={
+                            selectedBatch
+                              ? `No personnel from Batch ${selectedBatch} are on leave today.`
+                              : "No personnel are on leave today."
+                          }
+                        />
                       </td>
                     </tr>
                   ) : (
@@ -323,7 +600,10 @@ export default function Dashboard() {
                                   title={`${leave.punishment_count} punishment records`}
                                   className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-lg bg-red-100 text-red-700"
                                 >
-                                  <ShieldAlert size={17} strokeWidth={2.5} />
+                                  <ShieldAlert
+                                    size={17}
+                                    strokeWidth={2.5}
+                                  />
                                 </span>
                               )}
                             </div>

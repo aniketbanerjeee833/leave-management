@@ -11,6 +11,7 @@ import {
     updateLeave,
     deleteLeave,
     exportPersonnelLeaveReportExcel,
+    addBulkLeaves,
    
 } from "../../controllers/admin/leaveController.js";
 
@@ -24,16 +25,17 @@ const router = express.Router();
 // LEAVE ROUTES
 // Base URL: /api/admin/personnel/leaves
 // ========================================
-
 router.get("/", userAuth, adminAuth, getAllLeaves);
-router.get("/export/excel",userAuth,adminAuth,exportPersonnelLeaveReportExcel);
 
+router.get("/export/excel", userAuth, adminAuth, exportPersonnelLeaveReportExcel);
+
+// Bulk route first
+router.post("/bulk", userAuth, adminAuth, addBulkLeaves);
+
+// Individual leave routes
 router.get("/:leave_id", userAuth, adminAuth, getLeaveById);
-
 router.post("/", userAuth, adminAuth, addLeave);
-
 router.put("/:leave_id", userAuth, adminAuth, updateLeave);
-
 router.delete("/:leave_id", userAuth, adminAuth, deleteLeave);
 
 

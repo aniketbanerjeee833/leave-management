@@ -478,7 +478,211 @@ const addMedicalLeave = async (req, res, next) => {
         next(error);
     }
 };
+// ==================================================
+// ADD BULK MEDICAL LEAVES
+// ==================================================
 
+const addBulkMedicalLeaves = async (req, res, next) => {
+    let connection;
+
+    try {
+        const {
+            personnel_ids,
+            all_personnel,
+            from_date,
+            to_date,
+            purpose,
+        } = req.body;
+
+        // ---------------------------------------------
+        // VALIDATE MEDICAL LEAVE FIELDS
+        // ---------------------------------------------
+
+        if (!isValidDate(from_date)) {
+            return res.status(400).json({
+                success: false,
+                message: "Valid from_date is required in YYYY-MM-DD format.",
+            });
+        }
+
+        if (!isValidDate(to_date)) {
+            return res.status(400).json({
+                success: false,
+                message: "Valid to_date is required in YYYY-MM-DD format.",
+            });
+        }
+
+        if (from_date > to_date) {
+            return res.status(400).json({
+                success: false,
+                message: "from_date cannot be later than to_date.",
+            });
+        }
+
+        if (typeof purpose !== "string" || !purpose.trim()) {
+            return res.status(400).json({
+                success: false,
+                message: "Medical leave purpose is required.",
+            });
+        }
+
+        if (purpose.trim().length > 5000) {
+            return res.status(400).json({
+                success: false,
+                message: "Medical leave purpose cannot exceed 5000 characters.",
+            });
+        }
+
+        connection = await pool.getConnection();
+
+        await connection.beginTransaction();
+
+        let inserted = 0;
+
+        // ---------------------------------------------
+        // OPTION 1: APPLY TO ALL PERSONNEL
+        // ---------------------------------------------
+
+        if (all_personnel === true) {
+            const [result] = await connection.query(
+                `
+                    INSERT INTO personnel_medical_leaves (
+                        personnel_id,
+                        from_date,
+                        to_date,
+                        purpose
+                    )
+                    SELECT
+                        personnel_id,
+                        ?,
+                        ?,
+                        ?
+                    FROM personnel
+                `,
+                [
+                    from_date,
+                    to_date,
+                    purpose.trim(),
+                ]
+            );
+
+            inserted = result.affectedRows;
+
+            if (inserted === 0) {
+                await connection.rollback();
+
+                return res.status(404).json({
+                    success: false,
+                    message: "No personnel records found.",
+                });
+            }
+        }
+
+        // ---------------------------------------------
+        // OPTION 2: APPLY TO SELECTED PERSONNEL
+        // ---------------------------------------------
+
+        else {
+            if (
+                !Array.isArray(personnel_ids) ||
+                personnel_ids.length === 0
+            ) {
+                await connection.rollback();
+
+                return res.status(400).json({
+                    success: false,
+                    message: "Select at least one personnel.",
+                });
+            }
+
+            // Remove duplicate IDs.
+            const ids = [
+                ...new Set(personnel_ids.map(String)),
+            ];
+
+            // Validate IDs.
+            if (ids.some((id) => !/^[1-9]\d*$/.test(id))) {
+                await connection.rollback();
+
+                return res.status(400).json({
+                    success: false,
+                    message: "Invalid personnel ID in selection.",
+                });
+            }
+
+            const numericIds = ids.map(Number);
+
+            // Confirm all selected personnel exist.
+            const [existing] = await connection.query(
+                `
+                    SELECT personnel_id
+                    FROM personnel
+                    WHERE personnel_id IN (?)
+                `,
+                [numericIds]
+            );
+
+            if (existing.length !== numericIds.length) {
+                await connection.rollback();
+
+                return res.status(404).json({
+                    success: false,
+                    message: "Some selected personnel records were not found.",
+                });
+            }
+
+            // Prepare bulk insert rows.
+            const rows = numericIds.map((id) => [
+                id,
+                from_date,
+                to_date,
+                purpose.trim(),
+            ]);
+
+            const [result] = await connection.query(
+                `
+                    INSERT INTO personnel_medical_leaves (
+                        personnel_id,
+                        from_date,
+                        to_date,
+                        purpose
+                    )
+                    VALUES ?
+                `,
+                [rows]
+            );
+
+            inserted = result.affectedRows;
+        }
+
+        await connection.commit();
+
+        return res.status(201).json({
+            success: true,
+            message: `Medical leave added for ${inserted} personnel.`,
+            data: {
+                inserted,
+                all_personnel: all_personnel === true,
+            },
+        });
+
+    } catch (error) {
+        if (connection) {
+            try {
+                await connection.rollback();
+            } catch (rollbackError) {
+                console.error("Rollback failed:", rollbackError);
+            }
+        }
+
+        next(error);
+
+    } finally {
+        if (connection) {
+            connection.release();
+        }
+    }
+};
 // ==================================================
 // UPDATE MEDICAL LEAVE
 // ==================================================
@@ -643,11 +847,23 @@ const exportMedicalLeavesExcel = async (req, res, next) => {
         const values = [];
 
         // Search by personnel name only (same as frontend)
+        // if (typeof search === "string" && search.trim()) {
+        //     conditions.push("p.name LIKE ?");
+        //     values.push(`${search.trim()}%`);
+        // }
+        // Search by personnel name or PTS Chest No. (starts with)
         if (typeof search === "string" && search.trim()) {
-            conditions.push("p.name LIKE ?");
-            values.push(`${search.trim()}%`);
-        }
+            const searchValue = `${search.trim()}%`;
 
+            conditions.push(`
+        (
+            p.name LIKE ?
+            OR p.pts_chest_no LIKE ?
+        )
+    `);
+
+            values.push(searchValue, searchValue);
+        }
         // Validate date filters
         if (from_date && !isValidDate(from_date)) {
             return res.status(400).json({
@@ -696,9 +912,8 @@ const exportMedicalLeavesExcel = async (req, res, next) => {
     p.pts_chest_no,
     p.wbp_id,
     p.name,
-    p.mobile_no,
-    p.home_district,
-    p.home_police_station,
+    
+    
     p.recruited_unit,
 
     ml.medical_leave_id,
@@ -726,13 +941,13 @@ ORDER BY
             serial_no: record.serial_no ?? "",
             // personnel_id: record.personnel_id ?? "",
             name: record.name ?? "",
-            mobile_no: record.mobile_no ?? "",
+            //contact_no: record.contact_no ?? "",
             wbp_id: record.wbp_id ?? "",
             pts_chest_no: record.pts_chest_no ?? "",
-            home_district: record.home_district ?? "",
-            home_police_station: record.home_police_station ?? "",
+            // home_district: record.home_district ?? "",
+            // home_police_station: record.home_police_station ?? "",
             recruited_unit: record.recruited_unit ?? "",
-           
+
             from_date: record.from_date ?? "",
             to_date: record.to_date ?? "",
             purpose: record.purpose ?? "",
@@ -748,21 +963,21 @@ ORDER BY
                 { header: "Sl. No.", key: "serial_no", width: 12 },
                 // { header: "Personnel ID", key: "personnel_id", width: 15 },
                 { header: "Name", key: "name", width: 25 },
-                { header: "Mobile No.", key: "mobile_no", width: 18 },
+                // { header: "Mobile No.", key: "mobile_no", width: 18 },
                 { header: "WBP ID", key: "wbp_id", width: 18 },
                 { header: "PTS Chest No.", key: "pts_chest_no", width: 18 },
-                { header: "District", key: "home_district", width: 20 },
-                {
-                    header: "Home Police Station",
-                    key: "home_police_station",
-                    width: 25,
-                },
+                // { header: "District", key: "home_district", width: 20 },
+                // {
+                //     header: "Home Police Station",
+                //     key: "home_police_station",
+                //     width: 25,
+                // },
                 {
                     header: "Recruited Unit",
                     key: "recruited_unit",
                     width: 25,
                 },
-               
+
                 { header: "From Date", key: "from_date", width: 18 },
                 { header: "To Date", key: "to_date", width: 18 },
                 { header: "Purpose", key: "purpose", width: 55 },
@@ -777,5 +992,8 @@ export {
     getAllMedicalLeaves,
     getMedicalLeaveById,
     addMedicalLeave,
-    updateMedicalLeave,deleteMedicalLeave,exportMedicalLeavesExcel
+    addBulkMedicalLeaves,
+    updateMedicalLeave,
+    deleteMedicalLeave,
+    exportMedicalLeavesExcel,
 };

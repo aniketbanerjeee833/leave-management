@@ -40,7 +40,7 @@ export default function DeleteAlertModal({
           <Button
             onClick={onConfirm}
             disabled={isDeleting}
-            className="cursor-pointer bg-rose-600 text-white hover:bg-rose-700"
+            className="cursor-pointer bg-red-500 text-white hover:bg-red-600"
           >
             {isDeleting ? "Deleting..." : "Delete"}
           </Button>

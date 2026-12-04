@@ -21,6 +21,8 @@ import {
     ShieldAlert,
     UserRound,
     FileSpreadsheet,
+    Layers,
+    Users,
 } from "lucide-react";
 
 import { dashboardApi } from "@/redux/api/dashboardApi";
@@ -32,6 +34,7 @@ import {
 
 import {
     useAddMedicalLeaveMutation,
+    useAddBulkMedicalLeavesMutation,
     useLazyGetAllMedicalLeavesQuery,
     useUpdateMedicalLeaveMutation,
     useDeleteMedicalLeaveMutation,
@@ -46,6 +49,8 @@ import {
     SelectValue,
 } from "@/components/ui/select";
 
+import BulkAddModal from "@/components/Modal/BulkAddModal";
+
 import usePersonnelList from "@/hooks/usePersonnelList";
 import usePersonRecords from "@/hooks/usePersonRecords";
 import useLockBodyScroll from "@/hooks/useLockBodyScroll";
@@ -53,7 +58,7 @@ import useLockBodyScroll from "@/hooks/useLockBodyScroll";
 import { getRecord, formatDate } from "@/utils/recordHelpers";
 
 const filterInputClass =
-    "h-10 w-full rounded-lg border px-3 py-0 text-sm outline-none focus:border-red-400 focus:ring-2 focus:ring-red-100";
+    "h-10 min-w-0 w-full rounded-lg border bg-white px-3 py-0 text-sm outline-none focus:border-red-400 focus:ring-2 focus:ring-red-100";
 
 const emptyMedicalLeaveForm = {
     from_date: "",
@@ -130,6 +135,20 @@ export default function MedicalLeave() {
 
     useLockBodyScroll(Boolean(selectedPerson));
 
+    // ---------------- Bulk medical leave ----------------
+
+    const [showBulkModal, setShowBulkModal] = useState(false);
+    const [notice, setNotice] = useState("");
+
+    // Hide the success message after a few seconds.
+    useEffect(() => {
+        if (!notice) return;
+
+        const timer = setTimeout(() => setNotice(""), 5000);
+
+        return () => clearTimeout(timer);
+    }, [notice]);
+
     // ---------------- Medical leave form ----------------
 
     const [form, setForm] = useState(emptyMedicalLeaveForm);
@@ -154,6 +173,9 @@ export default function MedicalLeave() {
     const [addMedicalLeave, { isLoading: isAddingMedicalLeave }] =
         useAddMedicalLeaveMutation();
 
+    const [addBulkMedicalLeaves] =
+        useAddBulkMedicalLeavesMutation();
+
     const [updateMedicalLeave, { isLoading: isUpdatingMedicalLeave }] =
         useUpdateMedicalLeaveMutation();
 
@@ -169,6 +191,21 @@ export default function MedicalLeave() {
         load: loadPersonMedicalLeaves,
         reset: resetMedicalLeaves,
     } = usePersonRecords(triggerMedicalLeaves, "medical_leave");
+
+    // --------------------------------------------------
+    // Bulk medical leave saved
+    // --------------------------------------------------
+
+    const handleBulkSaved = async (result) => {
+        setShowBulkModal(false);
+        setNotice(result?.message || "Medical leave added successfully.");
+
+        await loadPersonnelPage({ reset: true });
+
+        dispatch(
+            dashboardApi.util.invalidateTags(["Dashboard"])
+        );
+    };
 
     // --------------------------------------------------
     // Open personnel management panel
@@ -416,7 +453,7 @@ export default function MedicalLeave() {
 
         if (/^https?:\/\//i.test(imagePath)) return imagePath;
 
-        const apiUrl = "http://localhost:4000/api/";
+        const apiUrl = "http://192.168.1.45:4000/api/";
         const serverOrigin = apiUrl.replace(/\/api\/?$/, "");
 
         return `${serverOrigin}${imagePath.startsWith("/") ? "" : "/"}${imagePath}`;
@@ -427,16 +464,16 @@ export default function MedicalLeave() {
     // --------------------------------------------------
 
     return (
-        <div className="flex h-full min-h-0 flex-col gap-3 overflow-hidden bg-gray-50 p-3 md:p-4">
+        <div className="flex h-full min-h-0 flex-col gap-2 overflow-hidden bg-gray-50 p-2 sm:gap-3 sm:p-3 md:p-4">
 
             {/* Page heading */}
 
             <div className="shrink-0">
-                <h1 className="text-xl font-bold text-gray-800">
+                <h1 className="text-lg font-bold text-gray-800 sm:text-xl">
                     Medical Leave Management
                 </h1>
 
-                <p className="mt-1 text-sm text-gray-500">
+                <p className="mt-0.5 text-xs text-gray-500 sm:mt-1 sm:text-sm">
                     Manage personnel medical leave records and history.
                 </p>
             </div>
@@ -447,9 +484,12 @@ export default function MedicalLeave() {
 
                 {/* Search and filters */}
 
-                <div className="shrink-0 space-y-3 border-b p-3">
+                <div className="shrink-0 space-y-1.5 border-b p-2 sm:space-y-3 sm:p-3">
 
-                    <div className="flex w-full items-center justify-between gap-4">
+                    <div 
+                    className="grid grid-cols-1 items-center gap-2 sm:grid-cols-2 sm:gap-4"
+                    // className="flex w-full items-center justify-between gap-4"
+                    >
                         <div>
                             <h2 className="text-base font-semibold text-gray-800">
                                 Personnel Records
@@ -460,18 +500,32 @@ export default function MedicalLeave() {
                             </p>
                         </div>
 
-                        <button
-                            type="button"
-                            onClick={handleExportExcel}
-                            disabled={isExportingExcel || Boolean(dateError)}
-                            className="inline-flex shrink-0 cursor-pointer items-center justify-center gap-2 rounded-lg bg-green-600 px-5 py-3 text-sm font-semibold text-white shadow-sm transition hover:bg-green-700 disabled:cursor-not-allowed disabled:opacity-60"
+                        <div 
+                        className="flex shrink-0 flex-row gap-2 sm:justify-end"
+                        //className="flex shrink-0 flex-wrap items-center gap-2"
                         >
-                            <FileSpreadsheet size={19} />
-                            {isExportingExcel ? "Generating..." : "Excel Report"}
-                        </button>
+                            <button
+                                type="button"
+                                onClick={() => setShowBulkModal(true)}
+                                className="inline-flex min-w-0 flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-lg bg-red-500 px-2 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-red-600 sm:flex-none sm:gap-2 sm:px-4 sm:py-2.5 sm:text-sm"
+                            >
+                                <Users size={16} className="shrink-0 sm:h-[19px] sm:w-[19px]" />
+                                Add Bulk Medical Leave
+                            </button>
+
+                            <button
+                                type="button"
+                                onClick={handleExportExcel}
+                            disabled={isExportingExcel || Boolean(dateError)}
+                            className="inline-flex min-w-0 flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-lg bg-green-600 px-2 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-green-700 disabled:cursor-not-allowed disabled:opacity-60 sm:flex-none sm:gap-2 sm:px-4 sm:py-2.5 sm:text-sm"
+                        >
+                            <FileSpreadsheet size={16} className="shrink-0 sm:h-[19px] sm:w-[19px]" />
+                                {isExportingExcel ? "Generating..." : "Excel Report"}
+                            </button>
+                        </div>
                     </div>
 
-                    <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 xl:grid-cols-[1.3fr_1fr_1fr_1fr_auto]">
+                    <div className="grid min-w-0 grid-cols-2 gap-2 sm:grid-cols-2 xl:grid-cols-[1.3fr_1fr_1fr_1fr_auto]">
 
                         {/* Search */}
 
@@ -623,142 +677,149 @@ export default function MedicalLeave() {
 
                 </div>
 
+                {/* Bulk medical leave success message - displayed below search and filters */}
+                {notice && (
+                    <div className="mx-3 mt-3 flex items-center justify-between gap-3 rounded-lg border border-green-200 bg-green-50 px-3 py-2 text-sm text-green-700">
+                        <span>{notice}</span>
+
+                        <button
+                            type="button"
+                            onClick={() => setNotice("")}
+                            className="shrink-0 rounded-md p-1 text-green-700 transition hover:bg-green-100 hover:text-green-900"
+                            aria-label="Dismiss notification"
+                            title="Dismiss"
+                        >
+                            <X size={17} />
+                        </button>
+                    </div>
+                )}
+
                 {/* Personnel list scroll area */}
 
                 <div className="min-h-0 flex-1 overflow-x-auto overflow-y-hidden">
-                    <div className="flex h-full min-w-[1000px] flex-col">
+                    
+<div className="flex h-full min-w-[850px] flex-col">
 
-                        {/* Table header */}
+    {/* Table header */}
+    <div className="shrink-0 border-b bg-gray-50">
+        <div className="grid grid-cols-[70px_100px_1.5fr_1fr_1.3fr_120px] px-3 py-2 text-[10px] font-semibold uppercase text-gray-700 sm:px-4 sm:text-xs">
+            <div>Sl. No.</div>
+            <div>Batch No.</div>
+            <div>Name</div>
+            <div>WBP ID</div>
+            <div>Recruited Unit</div>
+            <div className="text-center">Action</div>
+        </div>
+    </div>
 
-                        <div className="shrink-0 border-b bg-gray-50">
-                            <div className="grid grid-cols-[70px_90px_1.5fr_1fr_1fr_1.3fr_120px] px-4 py-2 text-xs font-semibold uppercase text-gray-700">
-                                <div>Sl. No.</div>
-                                <div>Batch No.</div>
-                                <div>Name</div>
-                                <div>WBP ID</div>
-                                <div>District</div>
-                                <div>Recruited Unit</div>
-                                <div className="text-center">Action</div>
-                            </div>
-                        </div>
-
-                        {/* Virtual personnel list */}
-
-                        <div className="min-h-0 flex-1 overflow-hidden">
-                            <VirtualList
-                                items={personnel}
-                                estimateSize={48}
-                                overscan={8}
-                                getItemKey={(person, index) =>
-                                    person.personnel_id ?? index
-                                }
-                                emptyMessage={
-                                    personnelLoadingMore
-                                        ? "Loading personnel..."
-                                        : "No personnel records found."
-                                }
-                                hasMore={
-                                    personnelHasMore && !personnelLoadError
-                                }
-                                isLoadingMore={personnelLoadingMore}
-                                onEndReached={loadPersonnelPage}
-                                endThreshold={10}
-                                loadingText="Loading more personnel..."
-                                renderItem={(person) => (
-                                    <div
-                                        className="grid h-[48px] grid-cols-[minmax(0,70px)_minmax(0,90px)_minmax(0,1.5fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(0,1.3fr)_120px] items-center border-b px-4 transition-colors hover:bg-gray-50"
-                                        key={person.personnel_id}
-                                    >
-                                        {/* Serial Number */}
-                                        <div
-                                            className="min-w-0 truncate pr-2 text-sm text-gray-600"
-                                            title={String(person.serial_no ?? "-")}
-                                        >
-                                            {person.serial_no ?? "-"}
-                                        </div>
-
-                                        {/* Batch Number */}
-                                        <div
-                                            className="min-w-0 truncate pr-2 text-sm text-gray-600"
-                                            title={String(person.batch_no ?? "-")}
-                                        >
-                                            {person.batch_no ?? "-"}
-                                        </div>
-
-                                        {/* Name + Punishment Icon + PTS */}
-                                        <div className="min-w-0 overflow-hidden">
-                                            <div className="flex min-w-0 items-center gap-1.5">
-                                                <p
-                                                    className="min-w-0 truncate text-sm font-medium text-gray-800"
-                                                    title={person.name || "-"}
-                                                >
-                                                    {person.name || "-"}
-                                                </p>
-
-                                                {Number(person.punishment_count) > 2 && (
-                                                    <span
-                                                        title={`${person.punishment_count} punishment records`}
-                                                        className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-lg bg-red-100 text-red-700"
-                                                    >
-                                                        <ShieldAlert
-                                                            size={17}
-                                                            strokeWidth={2.5}
-                                                        />
-                                                    </span>
-                                                )}
-                                            </div>
-
-                                            <p
-                                                className="truncate text-[11px] text-gray-400"
-                                                title={`PTS: ${person.pts_chest_no || "-"}`}
-                                            >
-                                                PTS: {person.pts_chest_no || "-"}
-                                            </p>
-                                        </div>
-
-                                        {/* WBP ID */}
-                                        <div
-                                            className="min-w-0 truncate pr-2 text-sm text-gray-600"
-                                            title={person.wbp_id || "-"}
-                                        >
-                                            {person.wbp_id || "-"}
-                                        </div>
-
-                                        {/* Home District */}
-                                        <div
-                                            className="min-w-0 truncate pr-2 text-sm text-gray-600"
-                                            title={person.home_district || "-"}
-                                        >
-                                            {person.home_district || "-"}
-                                        </div>
-
-                                        {/* Recruited Unit */}
-                                        <div
-                                            className="min-w-0 truncate pr-2 text-sm text-gray-600"
-                                            title={person.recruited_unit || "-"}
-                                        >
-                                            {person.recruited_unit || "-"}
-                                        </div>
-
-                                        {/* Manage Medical Leave */}
-                                        <div className="flex justify-center">
-                                            <button
-                                                type="button"
-                                                onClick={() =>
-                                                    openManageMedicalLeave(person)
-                                                }
-                                                className="inline-flex cursor-pointer items-center gap-1 rounded-lg px-2 py-1 text-xs font-medium text-red-600 transition hover:bg-red-50"
-                                            >
-                                                Manage
-                                                <ChevronRight size={14} />
-                                            </button>
-                                        </div>
-                                    </div>
-                                )}
-                            />
-                        </div>
-
+    {/* Virtual personnel list */}
+    <div className="min-h-0 flex-1 overflow-hidden">
+        <VirtualList
+            items={personnel}
+            estimateSize={38}
+            overscan={8}
+            getItemKey={(person, index) =>
+                person.personnel_id ?? index
+            }
+            emptyMessage={
+                personnelLoadingMore
+                    ? "Loading personnel..."
+                    : "No personnel records found."
+            }
+            hasMore={
+                personnelHasMore && !personnelLoadError
+            }
+            isLoadingMore={personnelLoadingMore}
+            onEndReached={loadPersonnelPage}
+            endThreshold={10}
+            loadingText="Loading more personnel..."
+            renderItem={(person) => (
+                <div
+                    className="grid h-[38px] grid-cols-[minmax(0,70px)_minmax(0,100px)_minmax(0,1.5fr)_minmax(0,1fr)_minmax(0,1.3fr)_120px] items-center border-b px-3 text-xs transition-colors hover:bg-gray-50 sm:h-[42px] sm:px-4 sm:text-sm"
+                    key={person.personnel_id}
+                >
+                    {/* Serial Number */}
+                    <div
+                        className="min-w-0 truncate pr-2 text-xs text-gray-600 sm:text-sm"
+                        title={String(person.serial_no ?? "-")}
+                    >
+                        {person.serial_no ?? "-"}
                     </div>
+
+                    {/* Batch Number */}
+                    <div
+                        className="whitespace-nowrap pr-2 text-xs text-gray-600 sm:text-sm"
+                        title={String(person.batch_no ?? "-")}
+                    >
+                        {person.batch_no ?? "-"}
+                    </div>
+
+                    {/* Name + Punishment Icon + PTS */}
+                    <div className="min-w-0 overflow-hidden">
+                        <div className="flex min-w-0 items-center gap-1.5">
+                            <p
+                                className="min-w-0 truncate text-xs font-medium text-gray-800 sm:text-sm"
+                                title={person.name || "-"}
+                            >
+                                {person.name || "-"}
+                            </p>
+
+                            {Number(person.punishment_count) > 2 && (
+                                <span
+                                    title={`${person.punishment_count} punishment records`}
+                                    className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-lg bg-red-100 text-red-700"
+                                >
+                                    <ShieldAlert
+                                        size={17}
+                                        strokeWidth={2.5}
+                                    />
+                                </span>
+                            )}
+                        </div>
+
+                        <p
+                            className="truncate text-[11px] leading-4 text-gray-400"
+                            title={`PTS: ${person.pts_chest_no || "-"}`}
+                        >
+                            PTS: {person.pts_chest_no || "-"}
+                        </p>
+                    </div>
+
+                    {/* WBP ID */}
+                    <div
+                        className="min-w-0 truncate pr-2 text-xs text-gray-600 sm:text-sm"
+                        title={person.wbp_id || "-"}
+                    >
+                        {person.wbp_id || "-"}
+                    </div>
+
+                    {/* Recruited Unit */}
+                    <div
+                        className="min-w-0 truncate pr-2 text-xs text-gray-600 sm:text-sm"
+                        title={person.recruited_unit || "-"}
+                    >
+                        {person.recruited_unit || "-"}
+                    </div>
+
+                    {/* Manage Medical Leave */}
+                    <div className="flex justify-center">
+                        <button
+                            type="button"
+                            onClick={() =>
+                                openManageMedicalLeave(person)
+                            }
+                            className="inline-flex cursor-pointer items-center gap-1 rounded-lg px-2 py-1 text-xs font-medium text-red-600 transition hover:bg-red-50"
+                        >
+                            Manage
+                            <ChevronRight size={14} />
+                        </button>
+                    </div>
+                </div>
+            )}
+        />
+    </div>
+</div>
+
                 </div>
 
                 {/* List footer */}
@@ -829,7 +890,7 @@ export default function MedicalLeave() {
 
                         {/* Panel content */}
 
-                        <div className="min-h-0 flex-1 space-y-6 overflow-y-auto overscroll-contain p-5">
+                        <div className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain p-3 sm:space-y-6 sm:p-5">
 
                             {/* Personnel summary */}
 
@@ -858,7 +919,7 @@ export default function MedicalLeave() {
 
                                     <div className="min-w-0">
                                         <h3 className="truncate font-semibold text-gray-800">
-                                            {selectedPerson.name}
+                                            WBP ID:- {selectedPerson.name}
                                         </h3>
 
                                         <p className="mt-1 text-xs text-gray-500">
@@ -868,43 +929,40 @@ export default function MedicalLeave() {
 
                                 </div>
 
-                                <div className="mt-5 grid grid-cols-2 gap-4">
-
-                                    <div className="flex items-start gap-2">
-                                        <MapPin
-                                            size={16}
-                                            className="mt-0.5 text-gray-400"
-                                        />
-
-                                        <div>
-                                            <p className="text-xs text-gray-400">
-                                                Home District
-                                            </p>
-
-                                            <p className="text-sm font-medium text-gray-700">
-                                                {selectedPerson.home_district || "-"}
-                                            </p>
-                                        </div>
-                                    </div>
-
-                                    <div className="flex items-start gap-2">
-                                        <Building2
-                                            size={16}
-                                            className="mt-0.5 text-gray-400"
-                                        />
-
-                                        <div>
-                                            <p className="text-xs text-gray-400">
-                                                Recruited Unit
-                                            </p>
-
-                                            <p className="text-sm font-medium text-gray-700">
-                                                {selectedPerson.recruited_unit || "-"}
-                                            </p>
-                                        </div>
-                                    </div>
-
-                                </div>
+                               <div className="mt-5 grid grid-cols-2 gap-4">
+                                   <div className="flex items-start gap-2">
+                                       <MapPin size={16} className="mt-0.5 shrink-0 text-gray-400" />
+                               
+                                       <div className="min-w-0">
+                                           <p className="text-xs text-gray-400">Home District</p>
+                                           <p className="text-sm font-medium text-gray-700">
+                                               {selectedPerson.home_district || "-"}
+                                           </p>
+                                       </div>
+                                   </div>
+                               
+                                   <div className="flex items-start gap-2">
+                                       <Building2 size={16} className="mt-0.5 shrink-0 text-gray-400" />
+                               
+                                       <div className="min-w-0">
+                                           <p className="text-xs text-gray-400">Recruited Unit</p>
+                                           <p className="text-sm font-medium text-gray-700">
+                                               {selectedPerson.recruited_unit || "-"}
+                                           </p>
+                                       </div>
+                                   </div>
+                               
+                                   <div className="flex items-start gap-2">
+                                       <Layers size={16} className="mt-0.5 shrink-0 text-gray-400" />
+                               
+                                       <div className="min-w-0">
+                                           <p className="text-xs text-gray-400">Batch No.</p>
+                                           <p className="text-sm font-medium text-gray-700">
+                                               {selectedPerson.batch_no || "-"}
+                                           </p>
+                                       </div>
+                                   </div>
+                               </div>
 
                             </div>
 
@@ -1205,6 +1263,64 @@ export default function MedicalLeave() {
                     </div>
 
                 </div>
+            )}
+
+            {/* Bulk medical leave modal (mounted fresh each time it opens) */}
+            {showBulkModal && (
+                <BulkAddModal
+                    config={{
+                        title: "Add Bulk Medical Leave",
+                        description: "Add the same medical leave record to multiple personnel.",
+                        submitLabel: "Add Medical Leave",
+                        fields: [
+                            {
+                                name: "from_date",
+                                label: "From Date",
+                                type: "date",
+                                required: true,
+                                maxField: "to_date",
+                            },
+                            {
+                                name: "to_date",
+                                label: "To Date",
+                                type: "date",
+                                required: true,
+                                minField: "from_date",
+                            },
+                            {
+                                name: "purpose",
+                                label: "Purpose",
+                                type: "textarea",
+                                required: true,
+                                maxLength: 5000,
+                                placeholder: "Enter purpose of medical leave...",
+                                full: true,
+                            },
+                        ],
+                        validate: (values) => {
+                            if (!values.from_date || !values.to_date) {
+                                return "Please select both From Date and To Date.";
+                            }
+
+                            if (values.to_date < values.from_date) {
+                                return "To Date cannot be earlier than From Date.";
+                            }
+
+                            if (!values.purpose?.trim()) {
+                                return "Medical leave purpose is required.";
+                            }
+
+                            if (values.purpose.trim().length > 5000) {
+                                return "Purpose cannot exceed 5000 characters.";
+                            }
+
+                            return "";
+                        },
+                    }}
+                    onSubmit={(payload) => addBulkMedicalLeaves(payload).unwrap()}
+                    onClose={() => setShowBulkModal(false)}
+                    onSaved={handleBulkSaved}
+                />
             )}
 
             {/* Delete confirmation modal */}

@@ -3,7 +3,7 @@ import { createApi, fetchBaseQuery } from "@reduxjs/toolkit/query/react";
 export const uploadApi = createApi({
   reducerPath: "uploadApi",
   baseQuery: fetchBaseQuery({
-    baseUrl: "http://localhost:4000/api/",
+    baseUrl: "http://192.168.1.45:4000/api/",
     credentials: "include", // same as withCredentials: true
   }),
   tagTypes: ["Personnel"],

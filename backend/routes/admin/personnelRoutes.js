@@ -7,11 +7,7 @@ import {
     updatePersonnel,
 
     // Leaves
-    getAllLeaves,
-    getLeaveById,
-    addLeave,
-    updateLeave,
-    deleteLeave,
+    
     
     exportAllPersonnelReportExcel,
     getPersonnelBatches,
@@ -28,16 +24,16 @@ const upload = createUploader();
 // Base URL: /api/admin/personnel/leaves
 // ========================================
 
-router.get("/leaves", userAuth, adminAuth, getAllLeaves);
-//router.get("/leaves/export/excel",userAuth,adminAuth,exportPersonnelLeaveReportExcel);
+// router.get("/leaves", userAuth, adminAuth, getAllLeaves);
+// router.get("/leaves/export/excel",userAuth,adminAuth,exportPersonnelLeaveReportExcel);
 
-router.get("/leaves/:leave_id", userAuth, adminAuth, getLeaveById);
+// router.get("/leaves/:leave_id", userAuth, adminAuth, getLeaveById);
 
-router.post("/leaves", userAuth, adminAuth, addLeave);
+// router.post("/leaves", userAuth, adminAuth, addLeave);
 
-router.put("/leaves/:leave_id", userAuth, adminAuth, updateLeave);
+// router.put("/leaves/:leave_id", userAuth, adminAuth, updateLeave);
 
-router.delete("/leaves/:leave_id", userAuth, adminAuth, deleteLeave);
+// router.delete("/leaves/:leave_id", userAuth, adminAuth, deleteLeave);
 
 // ========================================
 // PERSONNEL ROUTES

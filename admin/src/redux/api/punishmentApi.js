@@ -23,7 +23,7 @@ export const punishmentApi = createApi({
     reducerPath: "punishmentApi",
 
     baseQuery: fetchBaseQuery({
-        baseUrl: "http://localhost:4000/api/",
+        baseUrl: "http://192.168.1.45:4000/api/",
         credentials: "include",
     }),
 
@@ -73,6 +73,18 @@ addPunishment: builder.mutation({
     query: (body) => ({ url: "admin/punishments", method: "POST", body }),
     invalidatesTags: [{ type: "Punishment", id: "LIST" }],
     onQueryStarted: refreshPersonnel,
+}),
+
+   addBulkPunishments: builder.mutation({
+    query: (body) => ({
+        url: "admin/punishments/bulk",
+        method: "POST",
+        body,
+    }),
+
+    invalidatesTags: [
+        { type: "Punishment", id: "LIST" },
+    ],
 }),
 
 updatePunishment: builder.mutation({
@@ -146,6 +158,7 @@ export const {
     useGetPunishmentByIdQuery,
     useLazyGetPunishmentByIdQuery,
     useAddPunishmentMutation,
+    useAddBulkPunishmentsMutation,
     useUpdatePunishmentMutation,
     useDeletePunishmentMutation,
     useLazyExportPunishmentsExcelQuery

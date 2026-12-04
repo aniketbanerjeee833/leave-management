@@ -4,7 +4,7 @@
 //     reducerPath: "personnelApi",
 
 //     baseQuery: fetchBaseQuery({
-//         baseUrl: "http://localhost:4000/api/",
+//         baseUrl: "http://192.168.1.45:4000/api/",
 //         credentials: "include",
 //     }),
 
@@ -216,7 +216,7 @@ export const personnelApi = createApi({
     reducerPath: "personnelApi",
 
     baseQuery: fetchBaseQuery({
-        baseUrl: "http://localhost:4000/api/",
+        baseUrl: "http://192.168.1.45:4000/api/",
         credentials: "include",
     }),
 

@@ -1,8 +1,27 @@
 
 import db from "../../config/db.js";
 
+// Column that holds the batch. Change this one line if yours differs.
+const BATCH_COLUMN = "p.batch_no";
+
+// Builds an optional " AND p.batch_no = ?" fragment from ?batch=...
+const getBatchFilter = (rawBatch) => {
+    const batch =
+        typeof rawBatch === "string" ? rawBatch.trim().slice(0, 50) : "";
+
+    return batch
+        ? { sql: ` AND ${BATCH_COLUMN} = ?`, values: [batch] }
+        : { sql: "", values: [] };
+};
+
+// ==================================================
+// GET PERSONNEL DASHBOARD (optionally filtered by batch)
+// ==================================================
+
 const getPersonnelDashboard = async (req, res) => {
     try {
+        const batch = getBatchFilter(req.query.batch);
+
         const [
             [personnelCount],
             [todayLeaveCount],
@@ -14,107 +33,146 @@ const getPersonnelDashboard = async (req, res) => {
         ] = await Promise.all([
 
             // Total personnel
-            db.execute(`
-                SELECT COUNT(*) AS total_personnel
-                FROM personnel
-            `),
+            db.execute(
+                `
+                    SELECT COUNT(*) AS total_personnel
+                    FROM personnel p
+                    WHERE 1 = 1
+                    ${batch.sql}
+                `,
+                batch.values
+            ),
 
             // Personnel currently on leave today
-            db.execute(`
-                SELECT COUNT(DISTINCT personnel_id) AS on_leave_today
-                FROM personnel_leaves
-                WHERE from_date <= CURDATE()
-                  AND to_date >= CURDATE()
-            `),
+            db.execute(
+                `
+                    SELECT COUNT(DISTINCT pl.personnel_id) AS on_leave_today
+                    FROM personnel_leaves pl
+                    INNER JOIN personnel p
+                        ON p.personnel_id = pl.personnel_id
+                    WHERE pl.from_date <= CURDATE()
+                      AND pl.to_date >= CURDATE()
+                    ${batch.sql}
+                `,
+                batch.values
+            ),
 
             // Leave records starting this month
-            db.execute(`
-                SELECT COUNT(*) AS monthly_leave_records
-                FROM personnel_leaves
-                WHERE from_date >= DATE_FORMAT(CURDATE(), '%Y-%m-01')
-                  AND from_date < DATE_ADD(
-                      LAST_DAY(CURDATE()),
-                      INTERVAL 1 DAY
-                  )
-            `),
+            db.execute(
+                `
+                    SELECT COUNT(*) AS monthly_leave_records
+                    FROM personnel_leaves pl
+                    INNER JOIN personnel p
+                        ON p.personnel_id = pl.personnel_id
+                    WHERE pl.from_date >= DATE_FORMAT(CURDATE(), '%Y-%m-01')
+                      AND pl.from_date < DATE_ADD(
+                          LAST_DAY(CURDATE()),
+                          INTERVAL 1 DAY
+                      )
+                    ${batch.sql}
+                `,
+                batch.values
+            ),
 
             // Rewards recorded this month
-            db.execute(`
-                SELECT COUNT(*) AS monthly_rewards
-                FROM personnel_rewards
-                WHERE reward_date >= DATE_FORMAT(CURDATE(), '%Y-%m-01')
-                  AND reward_date < DATE_ADD(
-                      LAST_DAY(CURDATE()),
-                      INTERVAL 1 DAY
-                  )
-            `),
+            db.execute(
+                `
+                    SELECT COUNT(*) AS monthly_rewards
+                    FROM personnel_rewards pr
+                    INNER JOIN personnel p
+                        ON p.personnel_id = pr.personnel_id
+                    WHERE pr.reward_date >= DATE_FORMAT(CURDATE(), '%Y-%m-01')
+                      AND pr.reward_date < DATE_ADD(
+                          LAST_DAY(CURDATE()),
+                          INTERVAL 1 DAY
+                      )
+                    ${batch.sql}
+                `,
+                batch.values
+            ),
 
             // Punishments recorded this month
-            db.execute(`
-                SELECT COUNT(*) AS monthly_punishments
-                FROM personnel_punishments
-                WHERE punishment_date >= DATE_FORMAT(CURDATE(), '%Y-%m-01')
-                  AND punishment_date < DATE_ADD(
-                      LAST_DAY(CURDATE()),
-                      INTERVAL 1 DAY
-                  )
-            `),
+            db.execute(
+                `
+                    SELECT COUNT(*) AS monthly_punishments
+                    FROM personnel_punishments pp
+                    INNER JOIN personnel p
+                        ON p.personnel_id = pp.personnel_id
+                    WHERE pp.punishment_date >= DATE_FORMAT(CURDATE(), '%Y-%m-01')
+                      AND pp.punishment_date < DATE_ADD(
+                          LAST_DAY(CURDATE()),
+                          INTERVAL 1 DAY
+                      )
+                    ${batch.sql}
+                `,
+                batch.values
+            ),
 
             // Medical leave records starting this month
-            db.execute(`
-                SELECT COUNT(*) AS monthly_medical
-                FROM personnel_medical_leaves
-                WHERE from_date >= DATE_FORMAT(CURDATE(), '%Y-%m-01')
-                  AND from_date < DATE_ADD(
-                      LAST_DAY(CURDATE()),
-                      INTERVAL 1 DAY
-                  )
-            `),
+            db.execute(
+                `
+                    SELECT COUNT(*) AS monthly_medical
+                    FROM personnel_medical_leaves ml
+                    INNER JOIN personnel p
+                        ON p.personnel_id = ml.personnel_id
+                    WHERE ml.from_date >= DATE_FORMAT(CURDATE(), '%Y-%m-01')
+                      AND ml.from_date < DATE_ADD(
+                          LAST_DAY(CURDATE()),
+                          INTERVAL 1 DAY
+                      )
+                    ${batch.sql}
+                `,
+                batch.values
+            ),
 
             // Personnel currently on leave today
             // Also fetch each person's total punishment count
-            db.execute(`
-                SELECT
-                    pl.leave_id,
-                    pl.personnel_id,
-                    p.name,
-                    p.wbp_id,
-                    p.pts_chest_no,
-                    p.home_district,
-                    p.recruited_unit,
+            db.execute(
+                `
+                    SELECT
+                        pl.leave_id,
+                        pl.personnel_id,
+                        p.name,
+                        p.wbp_id,
+                        p.pts_chest_no,
+                        p.home_district,
+                        p.recruited_unit,
 
-                    (
-                        SELECT COUNT(*)
-                        FROM personnel_punishments pp
-                        WHERE pp.personnel_id = p.personnel_id
-                    ) AS punishment_count,
+                        (
+                            SELECT COUNT(*)
+                            FROM personnel_punishments pp
+                            WHERE pp.personnel_id = p.personnel_id
+                        ) AS punishment_count,
 
-                    DATE_FORMAT(
-                        pl.from_date,
-                        '%Y-%m-%d'
-                    ) AS from_date,
+                        DATE_FORMAT(
+                            pl.from_date,
+                            '%Y-%m-%d'
+                        ) AS from_date,
 
-                    DATE_FORMAT(
-                        pl.to_date,
-                        '%Y-%m-%d'
-                    ) AS to_date,
+                        DATE_FORMAT(
+                            pl.to_date,
+                            '%Y-%m-%d'
+                        ) AS to_date,
 
-                    pl.from_time_period,
-                    pl.to_time_period,
-                    pl.remarks
+                        pl.from_time_period,
+                        pl.to_time_period,
+                        pl.remarks
 
-                FROM personnel_leaves pl
+                    FROM personnel_leaves pl
 
-                INNER JOIN personnel p
-                    ON p.personnel_id = pl.personnel_id
+                    INNER JOIN personnel p
+                        ON p.personnel_id = pl.personnel_id
 
-                WHERE pl.from_date <= CURDATE()
-                  AND pl.to_date >= CURDATE()
+                    WHERE pl.from_date <= CURDATE()
+                      AND pl.to_date >= CURDATE()
+                    ${batch.sql}
 
-                ORDER BY
-                    pl.from_date ASC,
-                    pl.leave_id ASC
-            `)
+                    ORDER BY
+                        pl.from_date ASC,
+                        pl.leave_id ASC
+                `,
+                batch.values
+            ),
         ]);
 
         return res.status(200).json({
@@ -159,5 +217,8 @@ const getPersonnelDashboard = async (req, res) => {
         });
     }
 };
+
+
+
 
 export { getPersonnelDashboard };

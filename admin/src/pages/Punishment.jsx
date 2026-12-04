@@ -20,13 +20,18 @@ import {
     RotateCcw,
     UserRound,
     FileSpreadsheet,
+    Layers,
+    Users,
 } from "lucide-react";
 
 import { dashboardApi } from "@/redux/api/dashboardApi";
 
-import { useLazyGetPersonnelByIdQuery,useGetPersonnelBatchesQuery } from "@/redux/api/personnelApi";
+import { useLazyGetPersonnelByIdQuery, useGetPersonnelBatchesQuery } from "@/redux/api/personnelApi";
+
+import BulkAddModal from "@/components/Modal/BulkAddModal";
 
 import {
+    useAddBulkPunishmentsMutation,
     useAddPunishmentMutation,
     useLazyGetAllPunishmentsQuery,
     useUpdatePunishmentMutation,
@@ -53,8 +58,11 @@ const emptyPunishmentForm = {
     purpose: "",
 };
 
+// Must match the row height class (h-10 = 40px) used in the list below.
+const ROW_HEIGHT = 38;
+
 const filterInputClass =
-    "w-full rounded-lg border px-3 py-2 text-sm outline-none focus:border-red-400 focus:ring-2 focus:ring-red-100";
+    "h-10 w-full min-w-0 rounded-lg border bg-white px-3 py-2 text-sm outline-none focus:border-red-400 focus:ring-2 focus:ring-red-100";
 
 // --------------------------------------------------
 // Main page
@@ -123,6 +131,18 @@ export default function Punishment() {
 
     useLockBodyScroll(Boolean(selectedPerson));
 
+    // ---------------- Bulk punishment ----------------
+
+    const [showBulkModal, setShowBulkModal] = useState(false);
+    const [notice, setNotice] = useState("");
+
+    useEffect(() => {
+        if (!notice) return;
+
+        const timer = setTimeout(() => setNotice(""), 5000);
+        return () => clearTimeout(timer);
+    }, [notice]);
+
     // ---------------- Punishment form ----------------
 
     const [form, setForm] = useState(emptyPunishmentForm);
@@ -134,20 +154,20 @@ export default function Punishment() {
 
     const [triggerPerson] = useLazyGetPersonnelByIdQuery();
     const [triggerPunishments] = useLazyGetAllPunishmentsQuery();
- const [
+    const [
         exportPunishmentsExcel,
         { isFetching: isExportingExcel },
     ] = useLazyExportPunishmentsExcelQuery();
     const [addPunishment, { isLoading: isAddingPunishment }] =
         useAddPunishmentMutation();
 
+    const [addBulkPunishments] = useAddBulkPunishmentsMutation();
+
     const [updatePunishment, { isLoading: isUpdatingPunishment }] =
         useUpdatePunishmentMutation();
 
     const [deletePunishment, { isLoading: isDeletingPunishment }] =
         useDeletePunishmentMutation();
-
-   
 
     // ---------------- Delete confirmation ----------------
 
@@ -165,6 +185,18 @@ export default function Punishment() {
         load: loadPersonPunishments,
         reset: resetPunishments,
     } = usePersonRecords(triggerPunishments, "punishment");
+
+    // --------------------------------------------------
+    // Handle successful bulk punishment creation
+    // --------------------------------------------------
+
+    const handleBulkSaved = async (result) => {
+        setShowBulkModal(false);
+        setNotice(result?.message || "Punishment records added successfully.");
+
+        await loadPersonnelPage({ reset: true });
+        dispatch(dashboardApi.util.invalidateTags(["Dashboard"]));
+    };
 
     // --------------------------------------------------
     // Open personnel management panel
@@ -294,8 +326,8 @@ export default function Punishment() {
 
             await loadPersonPunishments(selectedPerson.personnel_id);
             if (!editingPunishmentId) {
-    await loadPersonnelPage({ reset: true });
-}
+                await loadPersonnelPage({ reset: true });
+            }
             dispatch(
                 dashboardApi.util.invalidateTags(["Dashboard"])
             );
@@ -325,7 +357,7 @@ export default function Punishment() {
         try {
             await deletePunishment(deleteModal.punishmentId).unwrap();
             await loadPersonPunishments(selectedPerson.personnel_id);
-await loadPersonnelPage({ reset: true });
+            await loadPersonnelPage({ reset: true });
 
             dispatch(
                 dashboardApi.util.invalidateTags(["Dashboard"])
@@ -352,7 +384,8 @@ await loadPersonnelPage({ reset: true });
         setForm(emptyPunishmentForm);
         setFormError("");
     };
-// --------------------------------------------------
+
+    // --------------------------------------------------
     // Export punishment report
     // --------------------------------------------------
 
@@ -393,37 +426,36 @@ await loadPersonnelPage({ reset: true });
     };
 
     const getPersonnelImageUrl = (imagePath) => {
-    if (!imagePath) return "";
+        if (!imagePath) return "";
 
-    if (/^https?:\/\//i.test(imagePath)) return imagePath;
+        if (/^https?:\/\//i.test(imagePath)) return imagePath;
 
-    const apiUrl ="http://localhost:4000/api/";
+        const apiUrl = "http://192.168.1.45:4000/api/";
 
-    const serverOrigin = apiUrl.replace(/\/api\/?$/, "");
+        const serverOrigin = apiUrl.replace(/\/api\/?$/, "");
 
-    return `${serverOrigin}${imagePath.startsWith("/") ? "" : "/"}${imagePath}`;
-};
+        return `${serverOrigin}${imagePath.startsWith("/") ? "" : "/"}${imagePath}`;
+    };
+
     // --------------------------------------------------
     // Render
     // --------------------------------------------------
 
     return (
-        <div className="flex h-full min-h-0 flex-col gap-3 overflow-hidden bg-gray-50 p-3 md:p-4">
+        <div className="flex h-full min-h-0 flex-col gap-2 overflow-y-auto bg-gray-50 p-2 sm:gap-3 sm:p-3 md:p-4 lg:overflow-hidden">
 
             {/* Page heading */}
 
-            <div className="flex shrink-0 items-center justify-between gap-3">
+            <div className="flex shrink-0 items-center justify-between gap-2">
                 <div className="min-w-0">
-                    <h1 className="text-xl font-bold text-gray-800">
+                    <h1 className="text-lg font-bold text-gray-800 sm:text-xl">
                         Punishment Management
                     </h1>
 
-                    <p className="mt-1 text-sm text-gray-500">
+                    <p className="mt-0.5 hidden text-xs text-gray-500 sm:mt-1 sm:block sm:text-sm">
                         Manage personnel punishment records and history.
                     </p>
                 </div>
-
-               
             </div>
 
             {/* Personnel table */}
@@ -432,46 +464,55 @@ await loadPersonnelPage({ reset: true });
 
                 {/* Search and filters */}
 
-                <div className="shrink-0 space-y-3 border-b p-3">
+                <div className="shrink-0 space-y-1.5 border-b p-2 sm:space-y-3 sm:p-3">
 
-                    <div className="flex w-full items-center justify-between gap-4">
-    <div>
-        <h2 className="text-base font-semibold text-gray-800">
-            Personnel Records
-        </h2>
+                    <div className="grid grid-cols-1 items-center gap-2 sm:grid-cols-2 sm:gap-4">
+                        <div>
+                            <h2 className="text-base font-semibold text-gray-800">
+                                Personnel Records
+                            </h2>
 
-        <p className="text-xs text-gray-500">
-            Select a person to manage their punishment records.
-        </p>
-    </div>
+                            <p className="text-xs text-gray-500">
+                                Select a person to manage their punishment records.
+                            </p>
+                        </div>
 
-    <button
-        type="button"
-        onClick={handleExportExcel}
-        disabled={isExportingExcel || Boolean(dateError)}
-        className="inline-flex shrink-0 cursor-pointer items-center justify-center gap-2
-        rounded-lg bg-green-600 px-5 py-3 text-sm font-semibold text-white
-        shadow-sm transition hover:bg-green-700
-        disabled:cursor-not-allowed disabled:opacity-60"
-    >
-        <FileSpreadsheet size={19} />
-        {isExportingExcel ? "Generating..." : "Excel Report"}
-    </button>
-</div>
+                        <div className="flex shrink-0 flex-row gap-2 sm:justify-end">
+                            <button
+                                type="button"
+                                onClick={() => setShowBulkModal(true)}
+                                className="inline-flex min-w-0 flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-lg bg-red-500 px-2 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-red-600 sm:flex-none sm:gap-2 sm:px-5 sm:py-3 sm:text-sm"
+                            >
+                                <Users size={16} className="shrink-0 sm:h-[19px] sm:w-[19px]" />
+                                Add Bulk Punishment
+                            </button>
 
-                    <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 xl:grid-cols-[1.3fr_1fr_1fr_1fr_auto]">
+                            <button
+                                type="button"
+                                onClick={handleExportExcel}
+                                disabled={isExportingExcel || Boolean(dateError)}
+                                className="inline-flex min-w-0 flex-1 shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-lg bg-green-600 px-2 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-green-700 disabled:cursor-not-allowed disabled:opacity-60 sm:flex-none sm:gap-2 sm:px-5 sm:py-3 sm:text-sm"
+                            >
+                                <FileSpreadsheet size={16} className="shrink-0 sm:h-[19px] sm:w-[19px]" />
+                                {isExportingExcel ? "Generating..." : "Excel Report"}
+                            </button>
+                        </div>
+                    </div>
+
+                    {/* Two columns on phones (3 rows), same as before from xl up */}
+                    <div className="grid grid-cols-2 gap-2 xl:grid-cols-[1.3fr_1fr_1fr_1fr_auto]">
 
                         {/* Search */}
 
-                        <div>
-                            <label className="mb-1 block text-[11px] font-medium text-gray-700">
+                        <div className="col-span-2 min-w-0 xl:col-span-1">
+                            <label className="mb-1 block text-[10px] font-medium text-gray-700 sm:text-[11px]">
                                 Search Personnel
                             </label>
 
                             <div className="relative">
                                 <Search
                                     size={18}
-                                    className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-700"
+                                    className="pointer-events-none absolute left-3 top-1/2 z-10 -translate-y-1/2 text-gray-500"
                                 />
 
                                 <input
@@ -488,8 +529,8 @@ await loadPersonnelPage({ reset: true });
 
                         {/* Batch filter */}
 
-                        <div>
-                            <label className="mb-1 block text-[11px] font-medium text-gray-700">
+                        <div className="min-w-0">
+                            <label className="mb-1 block text-[10px] font-medium text-gray-700 sm:text-[11px]">
                                 Batch
                             </label>
 
@@ -515,13 +556,6 @@ await loadPersonnelPage({ reset: true });
                                     <SelectItem value="all">
                                         <span className="flex w-full items-center justify-between gap-4">
                                             <span>All Batches</span>
-                                            {/* <span className="whitespace-nowrap text-xs text-gray-500">
-                                                {batches.reduce(
-                                                    (total, batch) =>
-                                                        total + Number(batch.total_personnel || 0),
-                                                    0
-                                                )} personnel
-                                            </span> */}
                                         </span>
                                     </SelectItem>
 
@@ -532,9 +566,6 @@ await loadPersonnelPage({ reset: true });
                                         >
                                             <span className="flex w-full items-center justify-between gap-4">
                                                 <span>{batch.batch_no}</span>
-                                                {/* <span className="whitespace-nowrap text-xs text-gray-500">
-                                                    {batch.total_personnel} personnel
-                                                </span> */}
                                             </span>
                                         </SelectItem>
                                     ))}
@@ -550,8 +581,8 @@ await loadPersonnelPage({ reset: true });
 
                         {/* Punishment From Date */}
 
-                        <div>
-                            <label className="mb-1 block text-[11px] font-medium text-gray-700">
+                        <div className="min-w-0">
+                            <label className="mb-1 block text-[10px] font-medium text-gray-700 sm:text-[11px]">
                                 Punishment From Date
                             </label>
 
@@ -568,8 +599,8 @@ await loadPersonnelPage({ reset: true });
 
                         {/* Punishment To Date */}
 
-                        <div>
-                            <label className="mb-1 block text-[11px] font-medium text-gray-700">
+                        <div className="min-w-0">
+                            <label className="mb-1 block text-[10px] font-medium text-gray-700 sm:text-[11px]">
                                 Punishment To Date
                             </label>
 
@@ -594,7 +625,7 @@ await loadPersonnelPage({ reset: true });
                                     clearFilters();
                                 }}
                                 disabled={!hasFilters && !selectedBatch}
-                                className="inline-flex w-full cursor-pointer items-center justify-center gap-2 rounded-lg border px-4 py-2 text-sm text-gray-600 transition hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-40 sm:w-auto"
+                                className="inline-flex h-10 w-full cursor-pointer items-center justify-center gap-2 rounded-lg border px-4 text-sm text-gray-600 transition hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-40 sm:w-auto"
                             >
                                 <RotateCcw size={15} />
                                 Clear
@@ -624,142 +655,151 @@ await loadPersonnelPage({ reset: true });
 
                 </div>
 
-                {/* Personnel list scroll area */}
+                {notice && (
+                    <div className="mx-3 mt-3 flex items-center justify-between gap-3 rounded-lg border border-green-200 bg-green-50 px-3 py-2 text-sm text-green-700">
+                        <span>{notice}</span>
 
-               <div className="min-h-0 flex-1 overflow-x-auto overflow-y-hidden">
-    <div className="flex h-full min-w-[1000px] flex-col">
-
-        {/* Table header */}
-        <div className="shrink-0 border-b bg-gray-50">
-            <div className="grid grid-cols-[70px_90px_1.5fr_1fr_1fr_1.3fr_120px] px-4 py-2 text-xs font-semibold uppercase text-gray-700">
-                <div>Sl. No.</div>
-                <div>Batch No.</div>
-                <div>Name</div>
-                <div>WBP ID</div>
-                <div>District</div>
-                <div>Recruited Unit</div>
-                <div className="text-center">Action</div>
-            </div>
-        </div>
-
-        {/* Virtual personnel list */}
-        <div className="min-h-0 flex-1 overflow-hidden">
-            <VirtualList
-                items={personnel}
-                estimateSize={48}
-                overscan={8}
-                getItemKey={(person, index) =>
-                    person.personnel_id ?? index
-                }
-                emptyMessage={
-                    personnelLoadingMore
-                        ? "Loading personnel..."
-                        : "No personnel records found."
-                }
-                hasMore={
-                    personnelHasMore && !personnelLoadError
-                }
-                isLoadingMore={personnelLoadingMore}
-                onEndReached={loadPersonnelPage}
-                endThreshold={10}
-                loadingText="Loading more personnel..."
-                renderItem={(person) => (
-                    <div
-                        className="grid h-[48px] grid-cols-[minmax(0,70px)_minmax(0,90px)_minmax(0,1.5fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(0,1.3fr)_120px] items-center border-b px-4 transition-colors hover:bg-gray-50"
-                        key={person.personnel_id}
-                    >
-                        {/* Serial number */}
-                        <div
-                            className="min-w-0 truncate pr-2 text-sm text-gray-600"
-                            title={String(person.serial_no ?? "-")}
+                        <button
+                            type="button"
+                            onClick={() => setNotice("")}
+                            className="shrink-0 rounded-md p-1 text-green-700 transition hover:bg-green-100 hover:text-green-900"
+                            aria-label="Dismiss notification"
+                            title="Dismiss"
                         >
-                            {person.serial_no ?? "-"}
-                        </div>
-
-                        {/* Batch number */}
-                        <div
-                            className="min-w-0 truncate pr-2 text-sm text-gray-600"
-                            title={String(person.batch_no ?? "-")}
-                        >
-                            {person.batch_no ?? "-"}
-                        </div>
-
-                        {/* Name + punishment icon + PTS */}
-                        <div className="min-w-0 overflow-hidden">
-                            <div className="flex min-w-0 items-center gap-1.5">
-                                <p
-                                    className="min-w-0 truncate text-sm font-medium text-gray-800"
-                                    title={person.name || "-"}
-                                >
-                                    {person.name || "-"}
-                                </p>
-
-                                {Number(person.punishment_count) > 2 && (
-                                    <span
-                                        title={`${person.punishment_count} punishment records`}
-                                        className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-lg bg-red-100 text-red-700"
-                                    >
-                                        <ShieldAlert
-                                            size={17}
-                                            strokeWidth={2.5}
-                                        />
-                                    </span>
-                                )}
-                            </div>
-
-                            <p
-                                className="truncate text-[11px] text-gray-400"
-                                title={`PTS: ${person.pts_chest_no || "-"}`}
-                            >
-                                PTS: {person.pts_chest_no || "-"}
-                            </p>
-                        </div>
-
-                        {/* WBP ID */}
-                        <div
-                            className="min-w-0 truncate pr-2 text-sm text-gray-600"
-                            title={person.wbp_id || "-"}
-                        >
-                            {person.wbp_id || "-"}
-                        </div>
-
-                        {/* Home district */}
-                        <div
-                            className="min-w-0 truncate pr-2 text-sm text-gray-600"
-                            title={person.home_district || "-"}
-                        >
-                            {person.home_district || "-"}
-                        </div>
-
-                        {/* Recruited unit */}
-                        <div
-                            className="min-w-0 truncate pr-2 text-sm text-gray-600"
-                            title={person.recruited_unit || "-"}
-                        >
-                            {person.recruited_unit || "-"}
-                        </div>
-
-                        {/* Actions */}
-                        <div className="flex justify-center">
-                            <button
-                                type="button"
-                                onClick={() => openManagePunishment(person)}
-                                className="inline-flex cursor-pointer items-center gap-1 rounded-lg px-2 py-1 text-xs font-medium text-red-600 transition hover:bg-red-50"
-                            >
-                                Manage
-                                <ChevronRight size={14} />
-                            </button>
-                        </div>
+                            <X size={17} />
+                        </button>
                     </div>
                 )}
-            />
-        </div>
-    </div>
-</div>
+
+                {/* Personnel list scroll area: fills remaining space and scrolls independently. */}
+
+                <div className="min-h-0 flex-1 overflow-auto">
+
+                    <div className="flex h-full min-w-[850px] flex-col">
+
+                        {/* Table header */}
+                        <div className="shrink-0 border-b bg-gray-50">
+                            <div className="grid grid-cols-[60px_100px_minmax(220px,1.5fr)_110px_minmax(160px,1.2fr)_110px] px-2 py-1.5 text-[10px] font-semibold uppercase text-gray-700 sm:px-4 sm:py-2 sm:text-xs">
+                                <div>Sl. No.</div>
+                                <div>Batch No.</div>
+                                <div>Name</div>
+                                <div>WBP ID</div>
+                                <div>Recruited Unit</div>
+                                <div className="text-center">Action</div>
+                            </div>
+                        </div>
+
+                        {/* Virtual personnel list */}
+                        <div className="min-h-0 flex-1 overflow-hidden">
+                            <VirtualList
+                                items={personnel}
+                                estimateSize={ROW_HEIGHT}
+                                overscan={8}
+                                getItemKey={(person, index) =>
+                                    person.personnel_id ?? index
+                                }
+                                emptyMessage={
+                                    personnelLoadingMore
+                                        ? "Loading personnel..."
+                                        : "No personnel records found."
+                                }
+                                hasMore={
+                                    personnelHasMore && !personnelLoadError
+                                }
+                                isLoadingMore={personnelLoadingMore}
+                                onEndReached={loadPersonnelPage}
+                                endThreshold={10}
+                                loadingText="Loading more personnel..."
+                                renderItem={(person) => (
+                                    <div
+                                        className="grid h-10 grid-cols-[60px_100px_minmax(220px,1.5fr)_110px_minmax(160px,1.2fr)_110px] items-center border-b px-2 transition-colors hover:bg-gray-50 sm:px-4"
+                                        key={person.personnel_id}
+                                    >
+                                        {/* Serial Number */}
+                                        <div
+                                            className="min-w-0 truncate pr-2 text-xs text-gray-600 sm:text-sm"
+                                            title={String(person.serial_no ?? "-")}
+                                        >
+                                            {person.serial_no ?? "-"}
+                                        </div>
+
+                                        {/* Batch Number */}
+                                        <div
+                                            className="whitespace-nowrap pr-2 text-xs text-gray-600 sm:text-sm"
+                                            title={String(person.batch_no ?? "-")}
+                                        >
+                                            {person.batch_no ?? "-"}
+                                        </div>
+
+                                        {/* Name + Punishment Icon + PTS */}
+                                        <div className="min-w-0 overflow-hidden">
+                                            <div className="flex min-w-0 items-center gap-1.5">
+                                                <p
+                                                    className="min-w-0 truncate text-xs font-medium text-gray-800 sm:text-sm"
+                                                    title={person.name || "-"}
+                                                >
+                                                    {person.name || "-"}
+                                                </p>
+
+                                                {Number(person.punishment_count) > 2 && (
+                                                    <span
+                                                        title={`${person.punishment_count} punishment records`}
+                                                        className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-lg bg-red-100 text-red-700"
+                                                    >
+                                                        <ShieldAlert
+                                                            size={15}
+                                                            strokeWidth={2.5}
+                                                        />
+                                                    </span>
+                                                )}
+                                            </div>
+
+                                            <p
+                                                className="truncate text-[11px] leading-4 text-gray-400"
+                                                title={`PTS: ${person.pts_chest_no || "-"}`}
+                                            >
+                                                PTS: {person.pts_chest_no || "-"}
+                                            </p>
+                                        </div>
+
+                                        {/* WBP ID */}
+                                        <div
+                                            className="min-w-0 truncate pr-2 text-xs text-gray-600 sm:text-sm"
+                                            title={person.wbp_id || "-"}
+                                        >
+                                            {person.wbp_id || "-"}
+                                        </div>
+
+                                        {/* Recruited Unit */}
+                                        <div
+                                            className="min-w-0 truncate pr-2 text-xs text-gray-600 sm:text-sm"
+                                            title={person.recruited_unit || "-"}
+                                        >
+                                            {person.recruited_unit || "-"}
+                                        </div>
+
+                                        {/* Manage Punishment */}
+                                        <div className="flex justify-center">
+                                            <button
+                                                type="button"
+                                                onClick={() => openManagePunishment(person)}
+                                                className="inline-flex cursor-pointer items-center gap-1 rounded-lg px-2 py-1 text-xs font-medium text-red-600 transition hover:bg-red-50"
+                                            >
+                                                Manage
+                                                <ChevronRight size={14} />
+                                            </button>
+                                        </div>
+                                    </div>
+                                )}
+                            />
+                        </div>
+                    </div>
+
+                </div>
 
                 {/* List footer */}
 
-                <div className="shrink-0 border-t bg-gray-50 px-4 py-2 text-[11px] text-gray-500">
+                <div className="shrink-0 border-t bg-gray-50 px-3 py-1.5 text-[10px] text-gray-500 sm:px-4 sm:py-2 sm:text-[11px]">
 
                     {personnelLoadingMore
                         ? "Loading more personnel..."
@@ -801,7 +841,7 @@ await loadPersonnelPage({ reset: true });
 
                         {/* Panel heading */}
 
-                        <div className="sticky top-0 z-20 flex shrink-0 items-center justify-between border-b bg-white px-5 py-4">
+                        <div className="sticky top-0 z-20 flex shrink-0 items-center justify-between border-b bg-white px-3 py-3 sm:px-5 sm:py-4">
 
                             <div>
                                 <h2 className="text-lg font-bold text-gray-800">
@@ -825,34 +865,30 @@ await loadPersonnelPage({ reset: true });
 
                         {/* Panel content */}
 
-                        <div className="min-h-0 flex-1 space-y-6 overflow-y-auto overscroll-contain p-5">
+                        <div className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain p-3 sm:space-y-6 sm:p-5">
 
                             {/* Personnel summary */}
 
-                            <div className="rounded-xl border bg-gray-50 p-4">
+                            <div className="rounded-xl border bg-gray-50 p-3 sm:p-4">
 
                                 <div className="flex items-start gap-3">
 
-                                    <div className="relative h-14 w-14 shrink-0 overflow-hidden rounded-full border bg-red-100">
-    {/* Fallback initial */}
-<div className="relative h-14 w-14 shrink-0 overflow-hidden rounded-full border bg-red-100 text-red-600">
-    {selectedPerson.personnel_image ? (
-        <img
-            src={getPersonnelImageUrl(selectedPerson.personnel_image)}
-            alt={`${selectedPerson.name || "Personnel"} profile`}
-            className="absolute inset-0 h-full w-full object-cover"
-            onError={(event) => {
-                event.currentTarget.style.display = "none";
-            }}
-        />
-    ) : (
-        <div className="flex h-full w-full items-center justify-center">
-            <UserRound size={26} />
-        </div>
-    )}
-</div>
-
-</div>
+                                    <div className="relative h-14 w-14 shrink-0 overflow-hidden rounded-full border bg-red-100 text-red-600">
+                                        {selectedPerson.personnel_image ? (
+                                            <img
+                                                src={getPersonnelImageUrl(selectedPerson.personnel_image)}
+                                                alt={`${selectedPerson.name || "Personnel"} profile`}
+                                                className="absolute inset-0 h-full w-full object-cover"
+                                                onError={(event) => {
+                                                    event.currentTarget.style.display = "none";
+                                                }}
+                                            />
+                                        ) : (
+                                            <div className="flex h-full w-full items-center justify-center">
+                                                <UserRound size={26} />
+                                            </div>
+                                        )}
+                                    </div>
 
                                     <div className="min-w-0">
                                         <h3 className="truncate font-semibold text-gray-800">
@@ -860,25 +896,18 @@ await loadPersonnelPage({ reset: true });
                                         </h3>
 
                                         <p className="mt-1 text-xs text-gray-500">
-                                            {selectedPerson.wbp_id || "No WBP ID"}
+                                            WBP ID:- {selectedPerson.wbp_id || "No WBP ID"}
                                         </p>
                                     </div>
 
                                 </div>
 
-                                <div className="mt-5 grid grid-cols-2 gap-4">
-
+                                <div className="mt-4 grid grid-cols-2 gap-3 sm:mt-5 sm:gap-4">
                                     <div className="flex items-start gap-2">
-                                        <MapPin
-                                            size={16}
-                                            className="mt-0.5 text-gray-400"
-                                        />
+                                        <MapPin size={16} className="mt-0.5 shrink-0 text-gray-400" />
 
-                                        <div>
-                                            <p className="text-xs text-gray-400">
-                                                Home District
-                                            </p>
-
+                                        <div className="min-w-0">
+                                            <p className="text-xs text-gray-400">Home District</p>
                                             <p className="text-sm font-medium text-gray-700">
                                                 {selectedPerson.home_district || "-"}
                                             </p>
@@ -886,22 +915,26 @@ await loadPersonnelPage({ reset: true });
                                     </div>
 
                                     <div className="flex items-start gap-2">
-                                        <Building2
-                                            size={16}
-                                            className="mt-0.5 text-gray-400"
-                                        />
+                                        <Building2 size={16} className="mt-0.5 shrink-0 text-gray-400" />
 
-                                        <div>
-                                            <p className="text-xs text-gray-400">
-                                                Recruited Unit
-                                            </p>
-
+                                        <div className="min-w-0">
+                                            <p className="text-xs text-gray-400">Recruited Unit</p>
                                             <p className="text-sm font-medium text-gray-700">
                                                 {selectedPerson.recruited_unit || "-"}
                                             </p>
                                         </div>
                                     </div>
 
+                                    <div className="flex items-start gap-2">
+                                        <Layers size={16} className="mt-0.5 shrink-0 text-gray-400" />
+
+                                        <div className="min-w-0">
+                                            <p className="text-xs text-gray-400">Batch No.</p>
+                                            <p className="text-sm font-medium text-gray-700">
+                                                {selectedPerson.batch_no || "-"}
+                                            </p>
+                                        </div>
+                                    </div>
                                 </div>
 
                             </div>
@@ -924,7 +957,7 @@ await loadPersonnelPage({ reset: true });
                             {showForm && (
                                 <form
                                     onSubmit={handleSavePunishment}
-                                    className="space-y-4 rounded-xl border p-4"
+                                    className="space-y-4 rounded-xl border p-3 sm:p-4"
                                 >
 
                                     <div className="flex items-center justify-between">
@@ -1046,7 +1079,7 @@ await loadPersonnelPage({ reset: true });
 
                             <div>
 
-                                <div className="mb-4 flex items-center justify-between">
+                                <div className="mb-3 flex items-center justify-between sm:mb-4">
 
                                     <div>
                                         <h3 className="font-semibold text-gray-800">
@@ -1105,7 +1138,7 @@ await loadPersonnelPage({ reset: true });
 
                                                 <div
                                                     key={punishment.punishment_id}
-                                                    className="rounded-xl border p-4 transition hover:border-gray-300"
+                                                    className="rounded-xl border p-3 transition hover:border-gray-300 sm:p-4"
                                                 >
 
                                                     <div className="flex items-start justify-between gap-3">
@@ -1186,10 +1219,42 @@ await loadPersonnelPage({ reset: true });
                 </div>
             )}
 
+            {/* Bulk punishment modal */}
+            {showBulkModal && (
+                <BulkAddModal
+                    config={{
+                        title: "Add Bulk Punishment",
+                        description: "Add the same punishment record to multiple personnel.",
+                        submitLabel: "Add Punishment",
+                        fields: [
+                            {
+                                name: "punishment_date",
+                                label: "Punishment Date",
+                                type: "date",
+                                required: true,
+                                full: true,
+                            },
+                            {
+                                name: "purpose",
+                                label: "Purpose",
+                                type: "textarea",
+                                required: true,
+                                maxLength: 5000,
+                                placeholder: "Enter purpose of punishment...",
+                                full: true,
+                            },
+                        ],
+                    }}
+                    onSubmit={(payload) => addBulkPunishments(payload).unwrap()}
+                    onClose={() => setShowBulkModal(false)}
+                    onSaved={handleBulkSaved}
+                />
+            )}
+
             {/* Delete confirmation modal */}
             {deleteModal.open && (
                 <div className="fixed inset-0 z-[120] flex items-center justify-center bg-black/40 p-4">
-                    <div className="w-full max-w-sm rounded-xl bg-white p-5 shadow-2xl">
+                    <div className="w-full max-w-sm rounded-xl bg-white p-4 shadow-2xl sm:p-5">
                         <h3 className="text-base font-semibold text-gray-800">
                             Delete punishment record?
                         </h3>

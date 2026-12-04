@@ -5,7 +5,7 @@ export const medicalApi = createApi({
     reducerPath: "medicalApi",
 
     baseQuery: fetchBaseQuery({
-        baseUrl: "http://localhost:4000/api/",
+        baseUrl: "http://192.168.1.45:4000/api/",
         credentials: "include",
     }),
 
@@ -64,6 +64,18 @@ export const medicalApi = createApi({
                 { type: "MedicalLeave", id: "LIST" },
             ],
         }),
+
+           addBulkMedicalLeaves: builder.mutation({
+    query: (body) => ({
+        url: "admin/medical-leaves/bulk",
+        method: "POST",
+        body,
+    }),
+
+    invalidatesTags: [
+        { type: "MedicalLeave", id: "LIST" },
+    ],
+}),
 
         // Update medical leave
         updateMedicalLeave: builder.mutation({
@@ -142,6 +154,7 @@ export const {
     useLazyGetMedicalLeaveByIdQuery,
 
     useAddMedicalLeaveMutation,
+    useAddBulkMedicalLeavesMutation,
     useUpdateMedicalLeaveMutation,
     useDeleteMedicalLeaveMutation,
        useLazyExportMedicalLeaveExcelQuery

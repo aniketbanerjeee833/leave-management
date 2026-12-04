@@ -4,7 +4,7 @@ export const rewardApi = createApi({
     reducerPath: "rewardApi",
 
     baseQuery: fetchBaseQuery({
-        baseUrl: "http://localhost:4000/api/",
+        baseUrl: "http://192.168.1.45:4000/api/",
         credentials: "include",
     }),
 
@@ -61,6 +61,18 @@ export const rewardApi = createApi({
                 { type: "Reward", id: "LIST" },
             ],
         }),
+
+           addBulkRewards: builder.mutation({
+    query: (body) => ({
+        url: "admin/rewards/bulk",
+        method: "POST",
+        body,
+    }),
+
+    invalidatesTags: [
+        { type: "Reward", id: "LIST" },
+    ],
+}),
 
         // Update reward
         updateReward: builder.mutation({
@@ -133,6 +145,7 @@ export const {
     useGetRewardByIdQuery,
     useLazyGetRewardByIdQuery,
     useAddRewardMutation,
+    useAddBulkRewardsMutation,
     useUpdateRewardMutation,
       useDeleteRewardMutation,
       useLazyExportRewardsExcelQuery

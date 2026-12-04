@@ -130,7 +130,7 @@ export default function EditModal({
 
               {preview && (
                 <button
-                  className="text-xs text-rose-500 hover:underline self-start"
+                  className="text-xs text-red-500 hover:underline self-start"
                   onClick={() => { setFile(null); setPreview(null); }}
                 >
                   Remove new image

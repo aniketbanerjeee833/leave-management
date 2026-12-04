@@ -120,7 +120,8 @@ const allowedOrigins = [
     "http://localhost:3000",
     "http://127.0.0.1:5173",
     "http://127.0.0.1:5174",
-    "http://192.168.0.114:5173"
+    "http://192.168.0.114:5173",
+    "http://192.168.1.45:5173", // Your phone accessing Vite
 ];
 
 app.use(cors({
@@ -179,14 +180,17 @@ const PORT = process.env.PORT || 4000;
 // clearExpiredLoginAttempts();
 // dailyStockCarryForward();
 //  clearExpiredQr()
-app.listen(PORT, (err) => {
-  if (err) {
-    //logger.error(`❌ Failed to start server on port ${PORT}`, err);
-    process.exit(1);
-  } else {
-    console.log(`Server running on port ${PORT}`); // optional plain console
-  }
+app.listen(4000, "0.0.0.0", () => {
+  console.log("Server running on port 4000");
 });
+// app.listen(PORT, (err) => {
+//   if (err) {
+//     //logger.error(`❌ Failed to start server on port ${PORT}`, err);
+//     process.exit(1);
+//   } else {
+//     console.log(`Server running on port ${PORT}`); // optional plain console
+//   }
+// });
 
-
+//a]0o$E9h==_?3K}Z
 

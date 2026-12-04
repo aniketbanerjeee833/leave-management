@@ -144,12 +144,21 @@ const buildRecordDateFilter = ({
         values: [fromDate, toDate],
     };
 };
+
+
+// ==================================================
+// PERSONNEL CONTROLLERS
+// ==================================================
+
+// --------------------------------------------------
+// GET ALL PERSONNEL - CURSOR PAGINATION
+// --------------------------------------------------
 // const validateLeaveData = ({
 //     personnel_id,
 //     from_date,
 //     to_date,
-//     from_time,
-//     to_time,
+//     from_time_period,
+//     to_time_period,
 //     remarks,
 // }) => {
 //     if (!personnel_id || !Number.isInteger(Number(personnel_id))) {
@@ -168,21 +177,12 @@ const buildRecordDateFilter = ({
 //         return "To date cannot be earlier than from date.";
 //     }
 
-//     if ((from_time && !to_time) || (!from_time && to_time)) {
-//         return "Both from time and to time are required.";
+//     if (!["AM", "PM"].includes(from_time_period)) {
+//         return "From period must be AM or PM.";
 //     }
 
-//     if (from_time && to_time) {
-//         if (
-//             !/^([01]\d|2[0-3]):[0-5]\d(:[0-5]\d)?$/.test(from_time) ||
-//             !/^([01]\d|2[0-3]):[0-5]\d(:[0-5]\d)?$/.test(to_time)
-//         ) {
-//             return "Invalid time format.";
-//         }
-
-//         if (from_date === to_date && to_time <= from_time) {
-//             return "To time must be later than from time.";
-//         }
+//     if (!["AM", "PM"].includes(to_time_period)) {
+//         return "To period must be AM or PM.";
 //     }
 
 //     if (!remarks || !remarks.trim()) {
@@ -195,55 +195,6 @@ const buildRecordDateFilter = ({
 
 //     return null;
 // };
-// ==================================================
-// PERSONNEL CONTROLLERS
-// ==================================================
-
-// --------------------------------------------------
-// GET ALL PERSONNEL - CURSOR PAGINATION
-// --------------------------------------------------
-const validateLeaveData = ({
-    personnel_id,
-    from_date,
-    to_date,
-    from_time_period,
-    to_time_period,
-    remarks,
-}) => {
-    if (!personnel_id || !Number.isInteger(Number(personnel_id))) {
-        return "Valid personnel ID is required.";
-    }
-
-    if (!isValidDate(from_date)) {
-        return "Valid from date is required in YYYY-MM-DD format.";
-    }
-
-    if (!isValidDate(to_date)) {
-        return "Valid to date is required in YYYY-MM-DD format.";
-    }
-
-    if (to_date < from_date) {
-        return "To date cannot be earlier than from date.";
-    }
-
-    if (!["AM", "PM"].includes(from_time_period)) {
-        return "From period must be AM or PM.";
-    }
-
-    if (!["AM", "PM"].includes(to_time_period)) {
-        return "To period must be AM or PM.";
-    }
-
-    if (!remarks || !remarks.trim()) {
-        return "Leave remarks are required.";
-    }
-
-    if (remarks.trim().length > 255) {
-        return "Remarks cannot exceed 255 characters.";
-    }
-
-    return null;
-};
 
 
 const getPersonnelBatches = async (req, res, next) => {
@@ -269,6 +220,7 @@ const getPersonnelBatches = async (req, res, next) => {
 };
 
 
+
 const getAllPersonnel = async (req, res, next) => {
     try {
         const {
@@ -289,11 +241,23 @@ const getAllPersonnel = async (req, res, next) => {
         const values = [];
 
         // 1. Search by personnel name
-        if (typeof search === "string" && search.trim()) {
-            conditions.push("personnel.name LIKE ?");
-            values.push(`${search.trim()}%`);
-        }
+        // if (typeof search === "string" && search.trim()) {
+        //     conditions.push("personnel.name LIKE ?");
+        //     values.push(`${search.trim()}%`);
+        // }
+// 1. Search by personnel name or PTS Chest No. (starts with)
+if (typeof search === "string" && search.trim()) {
+    conditions.push(`
+        (
+            personnel.name LIKE ?
+            OR personnel.pts_chest_no LIKE ?
+        )
+    `);
 
+    const searchValue = `${search.trim()}%`;
+
+    values.push(searchValue, searchValue);
+}
         // 2. Batch number filter
         if (batchNo) {
             conditions.push("personnel.batch_no = ?");
@@ -463,19 +427,26 @@ const getAllPersonnel = async (req, res, next) => {
         const query = `
             SELECT
                 personnel.personnel_id,
+                personnel.personnel_image,
                 personnel.serial_no,
+                personnel.training_centre,
                 personnel.batch_no,
                 personnel.pts_chest_no,
                 personnel.svspa_rc_lrc_no,
+                personnel.brass_no,
                 personnel.wbp_id,
+                personnel.gender,
                 personnel.name,
                 personnel.father_name,
+                personnel.guardian_name,
+                personnel.\`father/guardian_contact_no\`,
                 personnel.date_of_birth,
+                personnel.blood_group,
                 personnel.marital_status,
                 personnel.village_city,
                 personnel.post_office,
-                personnel.police_station,
                 personnel.pin_code,
+                personnel.full_address,
                 personnel.home_district,
                 personnel.home_police_station,
                 personnel.recruited_unit,
@@ -484,13 +455,18 @@ const getAllPersonnel = async (req, res, next) => {
                 personnel.religion,
                 personnel.caste,
                 personnel.exempted_category,
+                personnel.joining_date,
+                personnel.reporting_date,
                 personnel.driving_licence,
                 personnel.driving_licence_details,
                 personnel.computer_knowledge,
                 personnel.extracurricular_activities,
-                personnel.mobile_no,
+                personnel.disease,
+                personnel.documents_submitted,
+                personnel.languages_known,
+                personnel.hobby,
+                personnel.contact_no,
                 personnel.remarks,
-                personnel.legacy_leave_details,
                 personnel.created_at,
                 personnel.updated_at,
 
@@ -548,6 +524,7 @@ const getAllPersonnel = async (req, res, next) => {
         next(error);
     }
 };
+
 
 // ==================================================
 // EXPORT FULL PERSONNEL REPORT TO EXCEL
@@ -736,6 +713,7 @@ const getAllPersonnel = async (req, res, next) => {
 //     }
 // };
 
+
 const exportAllPersonnelReportExcel = async (req, res, next) => {
     try {
         const {
@@ -750,10 +728,24 @@ const exportAllPersonnelReportExcel = async (req, res, next) => {
         const values = [];
 
         // 1. Search by personnel name
-        if (typeof search === "string" && search.trim()) {
-            conditions.push("personnel.name LIKE ?");
-            values.push(`${search.trim()}%`);
-        }
+        // if (typeof search === "string" && search.trim()) {
+        //     conditions.push("personnel.name LIKE ?");
+        //     values.push(`${search.trim()}%`);
+        // }
+
+        // Search by personnel name or PTS Chest No. (starts with)
+if (typeof search === "string" && search.trim()) {
+    const searchValue = `${search.trim()}%`;
+
+    conditions.push(`
+        (
+            personnel.name LIKE ?
+            OR personnel.pts_chest_no LIKE ?
+        )
+    `);
+
+    values.push(searchValue, searchValue);
+}
 
         // 2. Batch filter
         if (batchNo) {
@@ -798,29 +790,37 @@ const exportAllPersonnelReportExcel = async (req, res, next) => {
             ? `WHERE ${conditions.join(" AND ")}`
             : "";
 
-        // 4. Fetch all matching personnel
+        // 4. Fetch all personnel fields that are used during Excel import.
         const [rows] = await pool.execute(
             `
                 SELECT
-                    personnel.personnel_id,
+                   
                     personnel.serial_no,
+                    personnel.training_centre,
                     personnel.batch_no,
                     personnel.pts_chest_no,
                     personnel.svspa_rc_lrc_no,
+                    personnel.brass_no,
                     personnel.wbp_id,
+                    personnel.gender,
                     personnel.name,
                     personnel.father_name,
+                    personnel.guardian_name,
+
+                    personnel.\`father/guardian_contact_no\`
+                        AS father_guardian_contact_no,
 
                     DATE_FORMAT(
                         personnel.date_of_birth,
-                        '%Y-%m-%d'
+                        '%d.%m.%Y'
                     ) AS date_of_birth,
 
+                    personnel.blood_group,
                     personnel.marital_status,
                     personnel.village_city,
                     personnel.post_office,
-                    personnel.police_station,
                     personnel.pin_code,
+                    personnel.full_address,
                     personnel.home_district,
                     personnel.home_police_station,
                     personnel.recruited_unit,
@@ -829,15 +829,27 @@ const exportAllPersonnelReportExcel = async (req, res, next) => {
                     personnel.religion,
                     personnel.caste,
                     personnel.exempted_category,
+
+                    DATE_FORMAT(
+                        personnel.joining_date,
+                        '%d.%m.%Y'
+                    ) AS joining_date,
+
+                    DATE_FORMAT(
+                        personnel.reporting_date,
+                        '%d.%m.%Y'
+                    ) AS reporting_date,
+
                     personnel.driving_licence,
                     personnel.driving_licence_details,
                     personnel.computer_knowledge,
                     personnel.extracurricular_activities,
-                    personnel.mobile_no,
-                    personnel.remarks,
-                    personnel.legacy_leave_details,
-                    personnel.created_at,
-                    personnel.updated_at
+                    personnel.disease,
+                    personnel.documents_submitted,
+                    personnel.languages_known,
+                    personnel.hobby,
+                    personnel.contact_no,
+                    personnel.remarks
 
                 FROM personnel
 
@@ -848,6 +860,7 @@ const exportAllPersonnelReportExcel = async (req, res, next) => {
             values
         );
 
+        // 5. Check whether records exist
         if (rows.length === 0) {
             return res.status(404).json({
                 success: false,
@@ -855,21 +868,29 @@ const exportAllPersonnelReportExcel = async (req, res, next) => {
             });
         }
 
-        // 5. Format Excel rows
+        // 6. Format Excel rows
         const formattedRows = rows.map((record) => ({
+            
             serial_no: record.serial_no ?? "",
+            training_centre: record.training_centre ?? "",
             batch_no: record.batch_no ?? "",
             pts_chest_no: record.pts_chest_no ?? "",
             svspa_rc_lrc_no: record.svspa_rc_lrc_no ?? "",
+            brass_no: record.brass_no ?? "",
             wbp_id: record.wbp_id ?? "",
+            gender: record.gender ?? "",
             name: record.name ?? "",
             father_name: record.father_name ?? "",
+            guardian_name: record.guardian_name ?? "",
+            father_guardian_contact_no:
+                record.father_guardian_contact_no ?? "",
             date_of_birth: record.date_of_birth ?? "",
+            blood_group: record.blood_group ?? "",
             marital_status: record.marital_status ?? "",
             village_city: record.village_city ?? "",
             post_office: record.post_office ?? "",
-            police_station: record.police_station ?? "",
             pin_code: record.pin_code ?? "",
+            full_address: record.full_address ?? "",
             home_district: record.home_district ?? "",
             home_police_station: record.home_police_station ?? "",
             recruited_unit: record.recruited_unit ?? "",
@@ -878,53 +899,106 @@ const exportAllPersonnelReportExcel = async (req, res, next) => {
             religion: record.religion ?? "",
             caste: record.caste ?? "",
             exempted_category: record.exempted_category ?? "",
+            joining_date: record.joining_date ?? "",
+            reporting_date: record.reporting_date ?? "",
             driving_licence: record.driving_licence ?? "",
-            driving_licence_details: record.driving_licence_details ?? "",
+            driving_licence_details:
+                record.driving_licence_details ?? "",
             computer_knowledge: record.computer_knowledge ?? "",
             extracurricular_activities:
                 record.extracurricular_activities ?? "",
-            mobile_no: record.mobile_no ?? "",
+            disease: record.disease ?? "",
+            documents_submitted: record.documents_submitted ?? "",
+            languages_known: record.languages_known ?? "",
+            hobby: record.hobby ?? "",
+            contact_no: record.contact_no ?? "",
             remarks: record.remarks ?? "",
-            created_at: record.created_at ?? "",
-            updated_at: record.updated_at ?? "",
         }));
 
-        // 6. Generate Excel
+        // 7. Generate Excel report
         await exportExcel({
             res,
             rows: formattedRows,
-            worksheetName: "Personnel Biodata",
-            filename: "all-personnel-report.xlsx",
+            worksheetName: "Personnel Report",
+            filename: "personnel-report.xlsx",
+
             columns: [
+               
                 { header: "Sl. No.", key: "serial_no", width: 12 },
+                { header: "Training Centre", key: "training_centre", width: 25 },
                 { header: "Batch No.", key: "batch_no", width: 15 },
                 { header: "PTS Chest No.", key: "pts_chest_no", width: 18 },
                 { header: "SVSPA RC/LRC No.", key: "svspa_rc_lrc_no", width: 20 },
+                { header: "Brass No.", key: "brass_no", width: 15 },
                 { header: "WBP ID", key: "wbp_id", width: 18 },
+                { header: "Gender", key: "gender", width: 15 },
                 { header: "Name", key: "name", width: 25 },
                 { header: "Father's Name", key: "father_name", width: 25 },
+                { header: "Guardian Name", key: "guardian_name", width: 25 },
+                {
+                    header: "Father / Guardian Contact No.",
+                    key: "father_guardian_contact_no",
+                    width: 22,
+                },
                 { header: "Date of Birth", key: "date_of_birth", width: 15 },
+                { header: "Blood Group", key: "blood_group", width: 15 },
                 { header: "Marital Status", key: "marital_status", width: 18 },
                 { header: "Village / City", key: "village_city", width: 22 },
                 { header: "Post Office", key: "post_office", width: 22 },
-                { header: "Police Station", key: "police_station", width: 22 },
                 { header: "PIN Code", key: "pin_code", width: 12 },
+                { header: "Full Address", key: "full_address", width: 40 },
                 { header: "Home District", key: "home_district", width: 22 },
-                { header: "Home Police Station", key: "home_police_station", width: 25 },
+                {
+                    header: "Home Police Station",
+                    key: "home_police_station",
+                    width: 25,
+                },
                 { header: "Recruited Unit", key: "recruited_unit", width: 25 },
-                { header: "Salary Drawing Unit", key: "salary_drawing_unit", width: 25 },
+                {
+                    header: "Salary Drawing Unit",
+                    key: "salary_drawing_unit",
+                    width: 25,
+                },
                 { header: "Education", key: "education", width: 25 },
                 { header: "Religion", key: "religion", width: 18 },
                 { header: "Caste", key: "caste", width: 18 },
-                { header: "Exempted Category", key: "exempted_category", width: 22 },
-                { header: "Driving Licence", key: "driving_licence", width: 18 },
-                { header: "Driving Licence Details", key: "driving_licence_details", width: 30 },
-                { header: "Computer Knowledge", key: "computer_knowledge", width: 35 },
-                { header: "Extracurricular Activities", key: "extracurricular_activities", width: 35 },
-                { header: "Mobile No.", key: "mobile_no", width: 18 },
-                { header: "Remarks", key: "remarks", width: 35 },
-                { header: "Created At", key: "created_at", width: 22 },
-                { header: "Updated At", key: "updated_at", width: 22 },
+                {
+                    header: "Exempted Category",
+                    key: "exempted_category",
+                    width: 22,
+                },
+                { header: "Joining Date", key: "joining_date", width: 15 },
+                { header: "Reporting Date", key: "reporting_date", width: 15 },
+                {
+                    header: "Driving Licence",
+                    key: "driving_licence",
+                    width: 18,
+                },
+                {
+                    header: "Driving Licence Details",
+                    key: "driving_licence_details",
+                    width: 35,
+                },
+                {
+                    header: "Computer Knowledge",
+                    key: "computer_knowledge",
+                    width: 35,
+                },
+                {
+                    header: "Extracurricular Activities",
+                    key: "extracurricular_activities",
+                    width: 35,
+                },
+                { header: "Disease", key: "disease", width: 25 },
+                {
+                    header: "Documents Submitted",
+                    key: "documents_submitted",
+                    width: 22,
+                },
+                { header: "Languages Known", key: "languages_known", width: 25 },
+                { header: "Hobby", key: "hobby", width: 22 },
+                { header: "Candidate Contact No.", key: "contact_no", width: 20 },
+                { header: "Remarks", key: "remarks", width: 40 },
             ],
         });
 
@@ -932,6 +1006,7 @@ const exportAllPersonnelReportExcel = async (req, res, next) => {
         next(error);
     }
 };
+
 
 
 // --------------------------------------------------
@@ -992,10 +1067,7 @@ const updatePersonnel = async (req, res, next) => {
     try {
         const { personnel_id } = req.params;
 
-        // -----------------------------------------
         // 1. Validate personnel ID
-        // -----------------------------------------
-
         if (
             !Number.isInteger(Number(personnel_id)) ||
             Number(personnel_id) <= 0
@@ -1006,45 +1078,79 @@ const updatePersonnel = async (req, res, next) => {
             });
         }
 
-        // -----------------------------------------
-        // 2. Get request body
-        // -----------------------------------------
+        // 2. Helpers
+        const nullable = (value) => {
+            if (
+                value === undefined ||
+                value === null ||
+                String(value).trim() === ""
+            ) {
+                return null;
+            }
 
-        const {
-            serial_no,
-             batch_no, 
-            pts_chest_no,
-            svspa_rc_lrc_no,
-            wbp_id,
-            name,
-            father_name,
-            date_of_birth,
-            marital_status,
-            village_city,
-            post_office,
-            police_station,
-            pin_code,
-            home_district,
-            home_police_station,
-            recruited_unit,
-            salary_drawing_unit,
-            education,
-            religion,
-            caste,
-            exempted_category,
-            driving_licence,
-            computer_knowledge,
-            extracurricular_activities,
-            mobile_no,
-            remarks,
-            legacy_leave_details,
-            remove_personnel_image,
-        } = req.body;
+            return String(value).trim();
+        };
 
-        // -----------------------------------------
-        // 3. Validate name
-        // -----------------------------------------
+        const formatDate = (value, label) => {
+            if (!value) return null;
 
+            const date = String(value).slice(0, 10);
+
+            if (!isValidDate(date)) {
+                throw new Error(`Invalid ${label}.`);
+            }
+
+            return date;
+        };
+
+        // 3. Get request body
+       const {
+    serial_no,
+    training_centre,
+    batch_no,
+    pts_chest_no,
+    svspa_rc_lrc_no,
+    brass_no,
+    wbp_id,
+    gender,
+    name,
+    father_name,
+    guardian_name,
+
+    // FIX: Match the exact frontend FormData key
+    "father/guardian_contact_no": father_guardian_contact_no,
+
+    date_of_birth,
+    blood_group,
+    marital_status,
+    village_city,
+    post_office,
+    home_police_station,
+    pin_code,
+    home_district,
+    full_address,
+    contact_no,
+    recruited_unit,
+    salary_drawing_unit,
+    education,
+    religion,
+    caste,
+    exempted_category,
+    joining_date,
+    reporting_date,
+    driving_licence,
+    driving_licence_details,
+    computer_knowledge,
+    extracurricular_activities,
+    disease,
+    documents_submitted,
+    languages_known,
+    hobby,
+    remarks,
+    legacy_leave_details,
+    remove_personnel_image,
+} = req.body;
+        // 4. Validate name
         if (!name || !String(name).trim()) {
             return res.status(400).json({
                 success: false,
@@ -1052,29 +1158,29 @@ const updatePersonnel = async (req, res, next) => {
             });
         }
 
-        // -----------------------------------------
-        // 4. Validate DOB
-        // -----------------------------------------
+        // 5. Validate dates
+        let formattedDob;
+        let formattedJoiningDate;
+        let formattedReportingDate;
 
-        let formattedDob = null;
-
-        if (date_of_birth) {
-            const dob = String(date_of_birth).slice(0, 10);
-
-            if (!isValidDate(dob)) {
-                return res.status(400).json({
-                    success: false,
-                    message: "Invalid date of birth.",
-                });
-            }
-
-            formattedDob = dob;
+        try {
+            formattedDob = formatDate(date_of_birth, "date of birth");
+            formattedJoiningDate = formatDate(
+                joining_date,
+                "joining date"
+            );
+            formattedReportingDate = formatDate(
+                reporting_date,
+                "reporting date"
+            );
+        } catch (error) {
+            return res.status(400).json({
+                success: false,
+                message: error.message,
+            });
         }
 
-        // -----------------------------------------
-        // 5. Validate serial number
-        // -----------------------------------------
-
+        // 6. Validate serial number
         const formattedSerialNo =
             serial_no === "" ||
             serial_no === null ||
@@ -1092,18 +1198,12 @@ const updatePersonnel = async (req, res, next) => {
             });
         }
 
-        // -----------------------------------------
-        // 6. Determine image action
-        // -----------------------------------------
-
+        // 7. Image action
         const shouldRemoveImage =
             remove_personnel_image === "true" ||
             remove_personnel_image === true;
 
-        // -----------------------------------------
-        // 7. Check personnel exists
-        // -----------------------------------------
-
+        // 8. Check personnel exists
         const [existing] = await pool.execute(
             `
                 SELECT personnel_id, personnel_image
@@ -1123,10 +1223,7 @@ const updatePersonnel = async (req, res, next) => {
 
         const oldImagePath = existing[0].personnel_image;
 
-        // -----------------------------------------
-        // 8. Process uploaded image using Sharp
-        // -----------------------------------------
-
+        // 9. Process uploaded image
         let newImagePath = null;
 
         const uploadDir = path.join(
@@ -1137,11 +1234,8 @@ const updatePersonnel = async (req, res, next) => {
         );
 
         if (req.file) {
-            await fs.mkdir(uploadDir, {
-                recursive: true,
-            });
+            await fs.mkdir(uploadDir, { recursive: true });
 
-            // Verify actual image content
             const metadata = await sharp(req.file.buffer).metadata();
 
             const allowedFormats = ["jpeg", "png", "webp"];
@@ -1153,15 +1247,10 @@ const updatePersonnel = async (req, res, next) => {
                 });
             }
 
-            const filename =
-                `personnel-${personnel_id}-${randomUUID()}.webp`;
+            const filename = `personnel-${personnel_id}-${randomUUID()}.webp`;
 
-            newImageFullPath = path.join(
-                uploadDir,
-                filename
-            );
+            newImageFullPath = path.join(uploadDir, filename);
 
-            // Compress and convert to WebP
             await sharp(req.file.buffer)
                 .rotate()
                 .resize({
@@ -1170,49 +1259,56 @@ const updatePersonnel = async (req, res, next) => {
                     fit: "inside",
                     withoutEnlargement: true,
                 })
-                .webp({
-                    quality: 80,
-                })
+                .webp({ quality: 80 })
                 .toFile(newImageFullPath);
 
-            newImagePath =
-                `/uploads/admin/trainee-images/${filename}`;
+            newImagePath = `/uploads/admin/trainee-images/${filename}`;
         }
 
-        // -----------------------------------------
-        // 9. Update personnel in database
-        // -----------------------------------------
-
+        // 10. Update personnel
         const updateQuery = `
             UPDATE personnel
             SET
                 serial_no = ?,
-                 batch_no = ?, 
+                training_centre = ?,
+                batch_no = ?,
                 pts_chest_no = ?,
                 svspa_rc_lrc_no = ?,
+                brass_no = ?,
                 wbp_id = ?,
+                gender = ?,
                 name = ?,
                 father_name = ?,
+                guardian_name = ?,
+                \`father/guardian_contact_no\` = ?,
                 date_of_birth = ?,
+                blood_group = ?,
                 marital_status = ?,
                 village_city = ?,
                 post_office = ?,
-                police_station = ?,
+                home_police_station = ?,
                 pin_code = ?,
                 home_district = ?,
-                home_police_station = ?,
+                full_address = ?,
+                contact_no = ?,
                 recruited_unit = ?,
                 salary_drawing_unit = ?,
                 education = ?,
                 religion = ?,
                 caste = ?,
                 exempted_category = ?,
+                joining_date = ?,
+                reporting_date = ?,
                 driving_licence = ?,
+                driving_licence_details = ?,
                 computer_knowledge = ?,
                 extracurricular_activities = ?,
-                mobile_no = ?,
+                disease = ?,
+                documents_submitted = ?,
+                languages_known = ?,
+                hobby = ?,
                 remarks = ?,
-                legacy_leave_details = ?,
+                
 
                 personnel_image = CASE
                     WHEN ? = 1 THEN NULL
@@ -1223,53 +1319,70 @@ const updatePersonnel = async (req, res, next) => {
             WHERE personnel_id = ?
         `;
 
-        const [result] = await pool.execute(updateQuery, [
+        const updateValues = [
             formattedSerialNo,
-              batch_no || null,
-            pts_chest_no || null,
-            svspa_rc_lrc_no || null,
-            wbp_id || null,
+            nullable(training_centre),
+            nullable(batch_no),
+            nullable(pts_chest_no),
+            nullable(svspa_rc_lrc_no),
+            nullable(brass_no),
+            nullable(wbp_id),
+            nullable(gender),
             String(name).trim(),
-            father_name || null,
+            nullable(father_name),
+            nullable(guardian_name),
+
+            // Preserve separators, spaces and + in contact numbers.
+            nullable(father_guardian_contact_no),
+
             formattedDob,
-            marital_status || null,
-            village_city || null,
-            post_office || null,
-            police_station || null,
-            pin_code || null,
-            home_district || null,
-            home_police_station || null,
-            recruited_unit || null,
-            salary_drawing_unit || null,
-            education || null,
-            religion || null,
-            caste || null,
-            exempted_category || null,
-            driving_licence || null,
-            computer_knowledge || null,
-            extracurricular_activities || null,
-            mobile_no || null,
-            remarks || null,
-            legacy_leave_details || null,
+            nullable(blood_group),
+            nullable(marital_status),
+            nullable(village_city),
+            nullable(post_office),
+            nullable(home_police_station),
+            nullable(pin_code),
+            nullable(home_district),
+            nullable(full_address),
+            nullable(contact_no),
+            nullable(recruited_unit),
+            nullable(salary_drawing_unit),
+            nullable(education),
+            nullable(religion),
+            nullable(caste),
+            nullable(exempted_category),
+            formattedJoiningDate,
+            formattedReportingDate,
+            nullable(driving_licence),
+            nullable(driving_licence_details),
+            nullable(computer_knowledge),
+            nullable(extracurricular_activities),
+            nullable(disease),
+            nullable(documents_submitted),
+            nullable(languages_known),
+            nullable(hobby),
+            nullable(remarks),
+            
 
             shouldRemoveImage ? 1 : 0,
             newImagePath,
             newImagePath,
 
             personnel_id,
-        ]);
+        ];
 
-        // -----------------------------------------
-        // 10. Delete previous image after DB success
-        // -----------------------------------------
+        const [result] = await pool.execute(
+            updateQuery,
+            updateValues
+        );
 
+        // 11. Delete previous image after successful update
         if (
             (newImagePath || shouldRemoveImage) &&
             oldImagePath
         ) {
             const oldFilename = path.basename(oldImagePath);
 
-            // Only delete files from the personnel image directory.
             const oldImageFullPath = path.join(
                 uploadDir,
                 oldFilename
@@ -1287,10 +1400,7 @@ const updatePersonnel = async (req, res, next) => {
             }
         }
 
-        // -----------------------------------------
-        // 11. Success response
-        // -----------------------------------------
-
+        // 12. Success response
         return res.status(200).json({
             success: true,
             message: "Personnel details updated successfully.",
@@ -1304,11 +1414,7 @@ const updatePersonnel = async (req, res, next) => {
         });
 
     } catch (error) {
-
-        // -----------------------------------------
-        // 12. Cleanup newly created image on failure
-        // -----------------------------------------
-
+        // Cleanup newly uploaded image if update fails
         if (newImageFullPath) {
             try {
                 await fs.unlink(newImageFullPath);
@@ -1334,525 +1440,525 @@ const updatePersonnel = async (req, res, next) => {
 // GET ALL LEAVES - CURSOR PAGINATION
 // --------------------------------------------------
 
-const getAllLeaves = async (req, res, next) => {
-    try {
-        const {
-            search = "",
-            district = "",
-            recruited_unit = "",
-            personnel_id = "",
-            from_date = "",
-            to_date = "",
-            remarks = "",
-            cursor,
-        } = req.query;
+// const getAllLeaves = async (req, res, next) => {
+//     try {
+//         const {
+//             search = "",
+//             district = "",
+//             recruited_unit = "",
+//             personnel_id = "",
+//             from_date = "",
+//             to_date = "",
+//             remarks = "",
+//             cursor,
+//         } = req.query;
 
-        const limit = Math.min(
-            Math.max(parseInt(req.query.limit, 10) || 20, 1),
-            100
-        );
+//         const limit = Math.min(
+//             Math.max(parseInt(req.query.limit, 10) || 20, 1),
+//             100
+//         );
 
-        const conditions = [];
-        const values = [];
+//         const conditions = [];
+//         const values = [];
 
-        // Search personnel
-        if (search.trim()) {
-            conditions.push(`
-                (
-                    p.name LIKE ?
-                    OR p.wbp_id LIKE ?
-                    OR p.pts_chest_no LIKE ?
-                )
-            `);
+//         // Search personnel
+//         if (search.trim()) {
+//             conditions.push(`
+//                 (
+//                     p.name LIKE ?
+//                     OR p.wbp_id LIKE ?
+//                     OR p.pts_chest_no LIKE ?
+//                 )
+//             `);
 
-            const searchValue = `%${search.trim()}%`;
+//             const searchValue = `%${search.trim()}%`;
 
-            values.push(
-                searchValue,
-                searchValue,
-                searchValue
-            );
-        }
+//             values.push(
+//                 searchValue,
+//                 searchValue,
+//                 searchValue
+//             );
+//         }
 
-        // District filter
-        if (district.trim()) {
-            conditions.push("p.home_district = ?");
-            values.push(district.trim());
-        }
+//         // District filter
+//         if (district.trim()) {
+//             conditions.push("p.home_district = ?");
+//             values.push(district.trim());
+//         }
 
-        // Recruited unit filter
-        if (recruited_unit.trim()) {
-            conditions.push("p.recruited_unit = ?");
-            values.push(recruited_unit.trim());
-        }
+//         // Recruited unit filter
+//         if (recruited_unit.trim()) {
+//             conditions.push("p.recruited_unit = ?");
+//             values.push(recruited_unit.trim());
+//         }
 
-        // Personnel ID filter
-        if (
-            personnel_id !== undefined &&
-            personnel_id !== null &&
-            String(personnel_id).trim() !== ""
-        ) {
-            const parsedPersonnelId = String(personnel_id).trim();
+//         // Personnel ID filter
+//         if (
+//             personnel_id !== undefined &&
+//             personnel_id !== null &&
+//             String(personnel_id).trim() !== ""
+//         ) {
+//             const parsedPersonnelId = String(personnel_id).trim();
 
-            if (!/^[1-9]\d*$/.test(parsedPersonnelId)) {
-                return res.status(400).json({
-                    success: false,
-                    message: "Invalid personnel ID.",
-                });
-            }
+//             if (!/^[1-9]\d*$/.test(parsedPersonnelId)) {
+//                 return res.status(400).json({
+//                     success: false,
+//                     message: "Invalid personnel ID.",
+//                 });
+//             }
 
-            conditions.push("pl.personnel_id = ?");
-            values.push(Number(parsedPersonnelId));
-        }
+//             conditions.push("pl.personnel_id = ?");
+//             values.push(Number(parsedPersonnelId));
+//         }
 
-        // From date filter
-        if (from_date) {
-            if (!isValidDate(from_date)) {
-                return res.status(400).json({
-                    success: false,
-                    message: "Invalid from_date. Use YYYY-MM-DD format.",
-                });
-            }
+//         // From date filter
+//         if (from_date) {
+//             if (!isValidDate(from_date)) {
+//                 return res.status(400).json({
+//                     success: false,
+//                     message: "Invalid from_date. Use YYYY-MM-DD format.",
+//                 });
+//             }
 
-            conditions.push("pl.to_date >= ?");
-            values.push(from_date);
-        }
+//             conditions.push("pl.to_date >= ?");
+//             values.push(from_date);
+//         }
 
-        // To date filter
-        if (to_date) {
-            if (!isValidDate(to_date)) {
-                return res.status(400).json({
-                    success: false,
-                    message: "Invalid to_date. Use YYYY-MM-DD format.",
-                });
-            }
+//         // To date filter
+//         if (to_date) {
+//             if (!isValidDate(to_date)) {
+//                 return res.status(400).json({
+//                     success: false,
+//                     message: "Invalid to_date. Use YYYY-MM-DD format.",
+//                 });
+//             }
 
-            conditions.push("pl.from_date <= ?");
-            values.push(to_date);
-        }
+//             conditions.push("pl.from_date <= ?");
+//             values.push(to_date);
+//         }
 
-        // Remarks filter
-        if (remarks.trim()) {
-            conditions.push("pl.remarks LIKE ?");
-            values.push(`%${remarks.trim()}%`);
-        }
+//         // Remarks filter
+//         if (remarks.trim()) {
+//             conditions.push("pl.remarks LIKE ?");
+//             values.push(`%${remarks.trim()}%`);
+//         }
 
-        // Cursor pagination
-        if (cursor) {
-            const decodedCursor = decodeLeaveCursor(cursor);
+//         // Cursor pagination
+//         if (cursor) {
+//             const decodedCursor = decodeLeaveCursor(cursor);
 
-            if (!decodedCursor) {
-                return res.status(400).json({
-                    success: false,
-                    message: "Invalid pagination cursor.",
-                });
-            }
+//             if (!decodedCursor) {
+//                 return res.status(400).json({
+//                     success: false,
+//                     message: "Invalid pagination cursor.",
+//                 });
+//             }
 
-            conditions.push(`
-                (
-                    pl.from_date < ?
-                    OR (
-                        pl.from_date = ?
-                        AND pl.leave_id < ?
-                    )
-                )
-            `);
+//             conditions.push(`
+//                 (
+//                     pl.from_date < ?
+//                     OR (
+//                         pl.from_date = ?
+//                         AND pl.leave_id < ?
+//                     )
+//                 )
+//             `);
 
-            values.push(
-                decodedCursor.from_date,
-                decodedCursor.from_date,
-                decodedCursor.leave_id
-            );
-        }
+//             values.push(
+//                 decodedCursor.from_date,
+//                 decodedCursor.from_date,
+//                 decodedCursor.leave_id
+//             );
+//         }
 
-        const whereClause = conditions.length
-            ? `WHERE ${conditions.join(" AND ")}`
-            : "";
+//         const whereClause = conditions.length
+//             ? `WHERE ${conditions.join(" AND ")}`
+//             : "";
 
-        const query = `
-            SELECT
-                pl.leave_id,
-                pl.personnel_id,
-                DATE_FORMAT(pl.from_date, '%Y-%m-%d') AS from_date,
-                DATE_FORMAT(pl.to_date, '%Y-%m-%d') AS to_date,
-                pl.from_time_period,
-                pl.to_time_period,
-                pl.remarks,
-                pl.created_at,
-                pl.updated_at,
+//         const query = `
+//             SELECT
+//                 pl.leave_id,
+//                 pl.personnel_id,
+//                 DATE_FORMAT(pl.from_date, '%Y-%m-%d') AS from_date,
+//                 DATE_FORMAT(pl.to_date, '%Y-%m-%d') AS to_date,
+//                 pl.from_time_period,
+//                 pl.to_time_period,
+//                 pl.remarks,
+//                 pl.created_at,
+//                 pl.updated_at,
 
-                p.serial_no,
-                p.pts_chest_no,
-                p.wbp_id,
-                p.name,
-                p.home_district,
-                p.recruited_unit
+//                 p.serial_no,
+//                 p.pts_chest_no,
+//                 p.wbp_id,
+//                 p.name,
+//                 p.home_district,
+//                 p.recruited_unit
 
-            FROM personnel_leaves pl
+//             FROM personnel_leaves pl
 
-            INNER JOIN personnel p
-                ON p.personnel_id = pl.personnel_id
+//             INNER JOIN personnel p
+//                 ON p.personnel_id = pl.personnel_id
 
-            ${whereClause}
+//             ${whereClause}
 
-            ORDER BY
-                pl.from_date DESC,
-                pl.leave_id DESC
+//             ORDER BY
+//                 pl.from_date DESC,
+//                 pl.leave_id DESC
 
-            LIMIT ?
-        `;
+//             LIMIT ?
+//         `;
 
-        values.push(limit + 1);
+//         values.push(limit + 1);
 
-        const [rows] = await pool.execute(query, values);
+//         const [rows] = await pool.execute(query, values);
 
-        const hasMore = rows.length > limit;
+//         const hasMore = rows.length > limit;
 
-        const data = hasMore
-            ? rows.slice(0, limit)
-            : rows;
+//         const data = hasMore
+//             ? rows.slice(0, limit)
+//             : rows;
 
-        let nextCursor = null;
+//         let nextCursor = null;
 
-        if (hasMore && data.length > 0) {
-            const lastRecord = data[data.length - 1];
+//         if (hasMore && data.length > 0) {
+//             const lastRecord = data[data.length - 1];
 
-            nextCursor = encodeCursor({
-                from_date: formatDate(lastRecord.from_date),
-                leave_id: lastRecord.leave_id,
-            });
-        }
+//             nextCursor = encodeCursor({
+//                 from_date: formatDate(lastRecord.from_date),
+//                 leave_id: lastRecord.leave_id,
+//             });
+//         }
 
-        return res.status(200).json({
-            success: true,
-            data,
-            pagination: {
-                limit,
-                hasMore,
-                nextCursor,
-            },
-        });
+//         return res.status(200).json({
+//             success: true,
+//             data,
+//             pagination: {
+//                 limit,
+//                 hasMore,
+//                 nextCursor,
+//             },
+//         });
 
-    } catch (error) {
-        next(error);
-    }
-};
+//     } catch (error) {
+//         next(error);
+//     }
+// };
 
 // --------------------------------------------------
 // GET SINGLE LEAVE
 // --------------------------------------------------
 
-const getLeaveById = async (req, res, next) => {
-    try {
-        const { leave_id } = req.params;
+// const getLeaveById = async (req, res, next) => {
+//     try {
+//         const { leave_id } = req.params;
 
-        if (
-            !Number.isInteger(Number(leave_id)) ||
-            Number(leave_id) <= 0
-        ) {
-            return res.status(400).json({
-                success: false,
-                message: "Invalid leave ID.",
-            });
-        }
+//         if (
+//             !Number.isInteger(Number(leave_id)) ||
+//             Number(leave_id) <= 0
+//         ) {
+//             return res.status(400).json({
+//                 success: false,
+//                 message: "Invalid leave ID.",
+//             });
+//         }
 
-        const [rows] = await pool.execute(
-            `
-                SELECT
-                    pl.leave_id,
-                    pl.personnel_id,
-                    DATE_FORMAT(pl.from_date, '%Y-%m-%d') AS from_date,
-                    DATE_FORMAT(pl.to_date, '%Y-%m-%d') AS to_date,
-                    pl.from_time_period,
-                    pl.to_time_period,
-                    pl.remarks,
-                    pl.created_at,
-                    pl.updated_at,
+//         const [rows] = await pool.execute(
+//             `
+//                 SELECT
+//                     pl.leave_id,
+//                     pl.personnel_id,
+//                     DATE_FORMAT(pl.from_date, '%Y-%m-%d') AS from_date,
+//                     DATE_FORMAT(pl.to_date, '%Y-%m-%d') AS to_date,
+//                     pl.from_time_period,
+//                     pl.to_time_period,
+//                     pl.remarks,
+//                     pl.created_at,
+//                     pl.updated_at,
 
-                    p.serial_no,
-                    p.pts_chest_no,
-                    p.wbp_id,
-                    p.name,
-                    p.home_district,
-                    p.recruited_unit
+//                     p.serial_no,
+//                     p.pts_chest_no,
+//                     p.wbp_id,
+//                     p.name,
+//                     p.home_district,
+//                     p.recruited_unit
 
-                FROM personnel_leaves pl
+//                 FROM personnel_leaves pl
 
-                INNER JOIN personnel p
-                    ON p.personnel_id = pl.personnel_id
+//                 INNER JOIN personnel p
+//                     ON p.personnel_id = pl.personnel_id
 
-                WHERE pl.leave_id = ?
+//                 WHERE pl.leave_id = ?
 
-                LIMIT 1
-            `,
-            [leave_id]
-        );
+//                 LIMIT 1
+//             `,
+//             [leave_id]
+//         );
 
-        if (!rows.length) {
-            return res.status(404).json({
-                success: false,
-                message: "Leave record not found.",
-            });
-        }
+//         if (!rows.length) {
+//             return res.status(404).json({
+//                 success: false,
+//                 message: "Leave record not found.",
+//             });
+//         }
 
-        return res.status(200).json({
-            success: true,
-            data: rows[0],
-        });
+//         return res.status(200).json({
+//             success: true,
+//             data: rows[0],
+//         });
 
-    } catch (error) {
-        next(error);
-    }
-};
+//     } catch (error) {
+//         next(error);
+//     }
+// };
 
 // --------------------------------------------------
 // ADD LEAVE
 // --------------------------------------------------
 
 
-const addLeave = async (req, res, next) => {
-    try {
-        const {
-            personnel_id,
-            from_date,
-            to_date,
-            from_time_period,
-            to_time_period,
-            remarks,
-        } = req.body;
+// const addLeave = async (req, res, next) => {
+//     try {
+//         const {
+//             personnel_id,
+//             from_date,
+//             to_date,
+//             from_time_period,
+//             to_time_period,
+//             remarks,
+//         } = req.body;
 
-        const validationError = validateLeaveData({
-            personnel_id,
-            from_date,
-            to_date,
-            from_time_period,
-            to_time_period,
-            remarks,
-        });
+//         const validationError = validateLeaveData({
+//             personnel_id,
+//             from_date,
+//             to_date,
+//             from_time_period,
+//             to_time_period,
+//             remarks,
+//         });
 
-        if (validationError) {
-            return res.status(400).json({
-                success: false,
-                message: validationError,
-            });
-        }
+//         if (validationError) {
+//             return res.status(400).json({
+//                 success: false,
+//                 message: validationError,
+//             });
+//         }
 
-        // Check personnel exists
-        const [personnel] = await pool.execute(
-            `
-                SELECT personnel_id
-                FROM personnel
-                WHERE personnel_id = ?
-                LIMIT 1
-            `,
-            [personnel_id]
-        );
+//         // Check personnel exists
+//         const [personnel] = await pool.execute(
+//             `
+//                 SELECT personnel_id
+//                 FROM personnel
+//                 WHERE personnel_id = ?
+//                 LIMIT 1
+//             `,
+//             [personnel_id]
+//         );
 
-        if (!personnel.length) {
-            return res.status(404).json({
-                success: false,
-                message: "Personnel record not found.",
-            });
-        }
+//         if (!personnel.length) {
+//             return res.status(404).json({
+//                 success: false,
+//                 message: "Personnel record not found.",
+//             });
+//         }
 
-        // Insert leave
-        const [result] = await pool.execute(
-            `
-                INSERT INTO personnel_leaves (
-                    personnel_id,
-                    from_date,
-                    to_date,
-                    from_time_period,
-                    to_time_period,
-                    remarks
-                )
-                VALUES (?, ?, ?, ?, ?, ?)
-            `,
-            [
-                Number(personnel_id),
-                from_date,
-                to_date,
-                from_time_period,
-                to_time_period,
-                String(remarks).trim(),
-            ]
-        );
+//         // Insert leave
+//         const [result] = await pool.execute(
+//             `
+//                 INSERT INTO personnel_leaves (
+//                     personnel_id,
+//                     from_date,
+//                     to_date,
+//                     from_time_period,
+//                     to_time_period,
+//                     remarks
+//                 )
+//                 VALUES (?, ?, ?, ?, ?, ?)
+//             `,
+//             [
+//                 Number(personnel_id),
+//                 from_date,
+//                 to_date,
+//                 from_time_period,
+//                 to_time_period,
+//                 String(remarks).trim(),
+//             ]
+//         );
 
-        return res.status(201).json({
-            success: true,
-            message: "Leave added successfully.",
-            data: {
-                leave_id: result.insertId,
-                personnel_id: Number(personnel_id),
-            },
-        });
+//         return res.status(201).json({
+//             success: true,
+//             message: "Leave added successfully.",
+//             data: {
+//                 leave_id: result.insertId,
+//                 personnel_id: Number(personnel_id),
+//             },
+//         });
 
-    } catch (error) {
-        next(error);
-    }
-};
+//     } catch (error) {
+//         next(error);
+//     }
+// };
 // --------------------------------------------------
 // UPDATE LEAVE
 // --------------------------------------------------
 
 
-const updateLeave = async (req, res, next) => {
-    try {
-        const { leave_id } = req.params;
+// const updateLeave = async (req, res, next) => {
+//     try {
+//         const { leave_id } = req.params;
 
-        if (
-            !Number.isInteger(Number(leave_id)) ||
-            Number(leave_id) <= 0
-        ) {
-            return res.status(400).json({
-                success: false,
-                message: "Invalid leave ID.",
-            });
-        }
+//         if (
+//             !Number.isInteger(Number(leave_id)) ||
+//             Number(leave_id) <= 0
+//         ) {
+//             return res.status(400).json({
+//                 success: false,
+//                 message: "Invalid leave ID.",
+//             });
+//         }
 
-        const {
-            personnel_id,
-            from_date,
-            to_date,
-            from_time_period,
-            to_time_period,
-            remarks,
-        } = req.body;
+//         const {
+//             personnel_id,
+//             from_date,
+//             to_date,
+//             from_time_period,
+//             to_time_period,
+//             remarks,
+//         } = req.body;
 
-        const validationError = validateLeaveData({
-            personnel_id,
-            from_date,
-            to_date,
-            from_time_period,
-            to_time_period,
-            remarks,
-        });
+//         const validationError = validateLeaveData({
+//             personnel_id,
+//             from_date,
+//             to_date,
+//             from_time_period,
+//             to_time_period,
+//             remarks,
+//         });
 
-        if (validationError) {
-            return res.status(400).json({
-                success: false,
-                message: validationError,
-            });
-        }
+//         if (validationError) {
+//             return res.status(400).json({
+//                 success: false,
+//                 message: validationError,
+//             });
+//         }
 
-        // Check leave exists
-        const [existingLeave] = await pool.execute(
-            `
-                SELECT leave_id
-                FROM personnel_leaves
-                WHERE leave_id = ?
-                LIMIT 1
-            `,
-            [leave_id]
-        );
+//         // Check leave exists
+//         const [existingLeave] = await pool.execute(
+//             `
+//                 SELECT leave_id
+//                 FROM personnel_leaves
+//                 WHERE leave_id = ?
+//                 LIMIT 1
+//             `,
+//             [leave_id]
+//         );
 
-        if (!existingLeave.length) {
-            return res.status(404).json({
-                success: false,
-                message: "Leave record not found.",
-            });
-        }
+//         if (!existingLeave.length) {
+//             return res.status(404).json({
+//                 success: false,
+//                 message: "Leave record not found.",
+//             });
+//         }
 
-        // Check personnel exists
-        const [personnel] = await pool.execute(
-            `
-                SELECT personnel_id
-                FROM personnel
-                WHERE personnel_id = ?
-                LIMIT 1
-            `,
-            [personnel_id]
-        );
+//         // Check personnel exists
+//         const [personnel] = await pool.execute(
+//             `
+//                 SELECT personnel_id
+//                 FROM personnel
+//                 WHERE personnel_id = ?
+//                 LIMIT 1
+//             `,
+//             [personnel_id]
+//         );
 
-        if (!personnel.length) {
-            return res.status(404).json({
-                success: false,
-                message: "Personnel record not found.",
-            });
-        }
+//         if (!personnel.length) {
+//             return res.status(404).json({
+//                 success: false,
+//                 message: "Personnel record not found.",
+//             });
+//         }
 
-        // Update leave
-        const [result] = await pool.execute(
-            `
-                UPDATE personnel_leaves
-                SET
-                    personnel_id = ?,
-                    from_date = ?,
-                    to_date = ?,
-                    from_time_period = ?,
-                    to_time_period = ?,
-                    remarks = ?
-                WHERE leave_id = ?
-            `,
-            [
-                Number(personnel_id),
-                from_date,
-                to_date,
-                from_time_period,
-                to_time_period,
-                String(remarks).trim(),
-                leave_id,
-            ]
-        );
+//         // Update leave
+//         const [result] = await pool.execute(
+//             `
+//                 UPDATE personnel_leaves
+//                 SET
+//                     personnel_id = ?,
+//                     from_date = ?,
+//                     to_date = ?,
+//                     from_time_period = ?,
+//                     to_time_period = ?,
+//                     remarks = ?
+//                 WHERE leave_id = ?
+//             `,
+//             [
+//                 Number(personnel_id),
+//                 from_date,
+//                 to_date,
+//                 from_time_period,
+//                 to_time_period,
+//                 String(remarks).trim(),
+//                 leave_id,
+//             ]
+//         );
 
-        return res.status(200).json({
-            success: true,
-            message: "Leave updated successfully.",
-            data: {
-                leave_id: Number(leave_id),
-                affectedRows: result.affectedRows,
-            },
-        });
+//         return res.status(200).json({
+//             success: true,
+//             message: "Leave updated successfully.",
+//             data: {
+//                 leave_id: Number(leave_id),
+//                 affectedRows: result.affectedRows,
+//             },
+//         });
 
-    } catch (error) {
-        next(error);
-    }
-};
+//     } catch (error) {
+//         next(error);
+//     }
+// };
 // --------------------------------------------------
 // DELETE LEAVE
 // --------------------------------------------------
 
-const deleteLeave = async (req, res, next) => {
-    try {
-        const { leave_id } = req.params;
+// const deleteLeave = async (req, res, next) => {
+//     try {
+//         const { leave_id } = req.params;
 
-        if (
-            !Number.isInteger(Number(leave_id)) ||
-            Number(leave_id) <= 0
-        ) {
-            return res.status(400).json({
-                success: false,
-                message: "Invalid leave ID.",
-            });
-        }
+//         if (
+//             !Number.isInteger(Number(leave_id)) ||
+//             Number(leave_id) <= 0
+//         ) {
+//             return res.status(400).json({
+//                 success: false,
+//                 message: "Invalid leave ID.",
+//             });
+//         }
 
-        const [result] = await pool.execute(
-            `
-                DELETE FROM personnel_leaves
-                WHERE leave_id = ?
-            `,
-            [leave_id]
-        );
+//         const [result] = await pool.execute(
+//             `
+//                 DELETE FROM personnel_leaves
+//                 WHERE leave_id = ?
+//             `,
+//             [leave_id]
+//         );
 
-        if (result.affectedRows === 0) {
-            return res.status(404).json({
-                success: false,
-                message: "Leave record not found.",
-            });
-        }
+//         if (result.affectedRows === 0) {
+//             return res.status(404).json({
+//                 success: false,
+//                 message: "Leave record not found.",
+//             });
+//         }
 
-        return res.status(200).json({
-            success: true,
-            message: "Leave deleted successfully.",
-            data: {
-                leave_id: Number(leave_id),
-            },
-        });
+//         return res.status(200).json({
+//             success: true,
+//             message: "Leave deleted successfully.",
+//             data: {
+//                 leave_id: Number(leave_id),
+//             },
+//         });
 
-    } catch (error) {
-        next(error);
-    }
-};
+//     } catch (error) {
+//         next(error);
+//     }
+// };
 
 // ==================================================
 // EXPORT ALL CONTROLLERS
@@ -1868,9 +1974,388 @@ export {
     updatePersonnel,
 
     // Leaves
-    getAllLeaves,
-    getLeaveById,
-    addLeave,
-    updateLeave,
-    deleteLeave,
+    // getAllLeaves,
+    // getLeaveById,
+    // addLeave,
+    // updateLeave,
+    // deleteLeave,
 };
+
+//CPANEL UPLOAD UPDATE PERSONNEL
+// import { fileURLToPath } from "url";
+
+// const __filename = fileURLToPath(import.meta.url);
+// const __dirname = path.dirname(__filename);
+// const updatePersonnel = async (req, res, next) => {
+//     let newImageFullPath = null;
+
+//     try {
+//         const { personnel_id } = req.params;
+
+//         // 1. Validate personnel ID
+//         if (
+//             !Number.isInteger(Number(personnel_id)) ||
+//             Number(personnel_id) <= 0
+//         ) {
+//             return res.status(400).json({
+//                 success: false,
+//                 message: "Invalid personnel ID.",
+//             });
+//         }
+
+//         // 2. Helpers
+//         const nullable = (value) => {
+//             if (
+//                 value === undefined ||
+//                 value === null ||
+//                 String(value).trim() === ""
+//             ) {
+//                 return null;
+//             }
+
+//             return String(value).trim();
+//         };
+
+//         const formatDate = (value, label) => {
+//             if (!value) return null;
+
+//             const date = String(value).slice(0, 10);
+
+//             if (!isValidDate(date)) {
+//                 throw new Error(`Invalid ${label}.`);
+//             }
+
+//             return date;
+//         };
+
+//         // 3. Get request body
+//         const {
+//             serial_no,
+//             training_centre,
+//             batch_no,
+//             pts_chest_no,
+//             svspa_rc_lrc_no,
+//             brass_no,
+//             wbp_id,
+//             gender,
+//             name,
+//             father_name,
+//             guardian_name,
+//             father_guardian_contact_no,
+//             date_of_birth,
+//             blood_group,
+//             marital_status,
+//             village_city,
+//             post_office,
+//             home_police_station,
+//             pin_code,
+//             home_district,
+//             full_address,
+//             contact_no,
+//             recruited_unit,
+//             salary_drawing_unit,
+//             education,
+//             religion,
+//             caste,
+//             exempted_category,
+//             joining_date,
+//             reporting_date,
+//             driving_licence,
+//             driving_licence_details,
+//             computer_knowledge,
+//             extracurricular_activities,
+//             disease,
+//             documents_submitted,
+//             languages_known,
+//             hobby,
+//             remarks,
+//             legacy_leave_details,
+//             remove_personnel_image,
+//         } = req.body;
+
+//         // 4. Validate name
+//         if (!name || !String(name).trim()) {
+//             return res.status(400).json({
+//                 success: false,
+//                 message: "Personnel name is required.",
+//             });
+//         }
+
+//         // 5. Validate dates
+//         let formattedDob;
+//         let formattedJoiningDate;
+//         let formattedReportingDate;
+
+//         try {
+//             formattedDob = formatDate(date_of_birth, "date of birth");
+//             formattedJoiningDate = formatDate(
+//                 joining_date,
+//                 "joining date"
+//             );
+//             formattedReportingDate = formatDate(
+//                 reporting_date,
+//                 "reporting date"
+//             );
+//         } catch (error) {
+//             return res.status(400).json({
+//                 success: false,
+//                 message: error.message,
+//             });
+//         }
+
+//         // 6. Validate serial number
+//         const formattedSerialNo =
+//             serial_no === "" ||
+//             serial_no === null ||
+//             serial_no === undefined
+//                 ? null
+//                 : Number(serial_no);
+
+//         if (
+//             formattedSerialNo !== null &&
+//             !Number.isInteger(formattedSerialNo)
+//         ) {
+//             return res.status(400).json({
+//                 success: false,
+//                 message: "Serial number must be a valid integer.",
+//             });
+//         }
+
+//         // 7. Image action
+//         const shouldRemoveImage =
+//             remove_personnel_image === "true" ||
+//             remove_personnel_image === true;
+
+//         // 8. Check personnel exists
+//         const [existing] = await pool.execute(
+//             `
+//                 SELECT personnel_id, personnel_image
+//                 FROM personnel
+//                 WHERE personnel_id = ?
+//                 LIMIT 1
+//             `,
+//             [personnel_id]
+//         );
+
+//         if (!existing.length) {
+//             return res.status(404).json({
+//                 success: false,
+//                 message: "Personnel record not found.",
+//             });
+//         }
+
+//         const oldImagePath = existing[0].personnel_image;
+
+//         // 9. Process uploaded image
+//         let newImagePath = null;
+
+//         // const uploadDir = path.join(
+//         //     process.cwd(),
+//         //     "uploads",
+//         //     "admin",
+//         //     "trainee-images"
+//         // );
+//         const uploadDir = path.resolve(
+//     __dirname,
+//     "../../uploads/admin/trainee-images"
+// );
+
+//         if (req.file) {
+//             await fs.mkdir(uploadDir, { recursive: true });
+
+//             const metadata = await sharp(req.file.buffer).metadata();
+
+//             const allowedFormats = ["jpeg", "png", "webp"];
+
+//             if (!allowedFormats.includes(metadata.format)) {
+//                 return res.status(400).json({
+//                     success: false,
+//                     message: "Only JPG, PNG and WEBP images are allowed.",
+//                 });
+//             }
+
+//             const filename = `personnel-${personnel_id}-${randomUUID()}.webp`;
+
+//             newImageFullPath = path.join(uploadDir, filename);
+
+//             await sharp(req.file.buffer)
+//                 .rotate()
+//                 .resize({
+//                     width: 1200,
+//                     height: 1200,
+//                     fit: "inside",
+//                     withoutEnlargement: true,
+//                 })
+//                 .webp({ quality: 80 })
+//                 .toFile(newImageFullPath);
+
+//             newImagePath = `/backend/uploads/admin/trainee-images/${filename}`;
+//         }
+
+//         // 10. Update personnel
+//         const updateQuery = `
+//             UPDATE personnel
+//             SET
+//                 serial_no = ?,
+//                 training_centre = ?,
+//                 batch_no = ?,
+//                 pts_chest_no = ?,
+//                 svspa_rc_lrc_no = ?,
+//                 brass_no = ?,
+//                 wbp_id = ?,
+//                 gender = ?,
+//                 name = ?,
+//                 father_name = ?,
+//                 guardian_name = ?,
+//                 \`father/guardian_contact_no\` = ?,
+//                 date_of_birth = ?,
+//                 blood_group = ?,
+//                 marital_status = ?,
+//                 village_city = ?,
+//                 post_office = ?,
+//                 home_police_station = ?,
+//                 pin_code = ?,
+//                 home_district = ?,
+//                 full_address = ?,
+//                 contact_no = ?,
+//                 recruited_unit = ?,
+//                 salary_drawing_unit = ?,
+//                 education = ?,
+//                 religion = ?,
+//                 caste = ?,
+//                 exempted_category = ?,
+//                 joining_date = ?,
+//                 reporting_date = ?,
+//                 driving_licence = ?,
+//                 driving_licence_details = ?,
+//                 computer_knowledge = ?,
+//                 extracurricular_activities = ?,
+//                 disease = ?,
+//                 documents_submitted = ?,
+//                 languages_known = ?,
+//                 hobby = ?,
+//                 remarks = ?,
+                
+
+//                 personnel_image = CASE
+//                     WHEN ? = 1 THEN NULL
+//                     WHEN ? IS NOT NULL THEN ?
+//                     ELSE personnel_image
+//                 END
+
+//             WHERE personnel_id = ?
+//         `;
+
+//         const updateValues = [
+//             formattedSerialNo,
+//             nullable(training_centre),
+//             nullable(batch_no),
+//             nullable(pts_chest_no),
+//             nullable(svspa_rc_lrc_no),
+//             nullable(brass_no),
+//             nullable(wbp_id),
+//             nullable(gender),
+//             String(name).trim(),
+//             nullable(father_name),
+//             nullable(guardian_name),
+
+//             // Preserve separators, spaces and + in contact numbers.
+//             nullable(father_guardian_contact_no),
+
+//             formattedDob,
+//             nullable(blood_group),
+//             nullable(marital_status),
+//             nullable(village_city),
+//             nullable(post_office),
+//             nullable(home_police_station),
+//             nullable(pin_code),
+//             nullable(home_district),
+//             nullable(full_address),
+//             nullable(contact_no),
+//             nullable(recruited_unit),
+//             nullable(salary_drawing_unit),
+//             nullable(education),
+//             nullable(religion),
+//             nullable(caste),
+//             nullable(exempted_category),
+//             formattedJoiningDate,
+//             formattedReportingDate,
+//             nullable(driving_licence),
+//             nullable(driving_licence_details),
+//             nullable(computer_knowledge),
+//             nullable(extracurricular_activities),
+//             nullable(disease),
+//             nullable(documents_submitted),
+//             nullable(languages_known),
+//             nullable(hobby),
+//             nullable(remarks),
+            
+
+//             shouldRemoveImage ? 1 : 0,
+//             newImagePath,
+//             newImagePath,
+
+//             personnel_id,
+//         ];
+
+//         const [result] = await pool.execute(
+//             updateQuery,
+//             updateValues
+//         );
+
+//         // 11. Delete previous image after successful update
+//         if (
+//             (newImagePath || shouldRemoveImage) &&
+//             oldImagePath
+//         ) {
+//             const oldFilename = path.basename(oldImagePath);
+
+//             const oldImageFullPath = path.join(
+//                 uploadDir,
+//                 oldFilename
+//             );
+
+//             try {
+//                 await fs.unlink(oldImageFullPath);
+//             } catch (error) {
+//                 if (error.code !== "ENOENT") {
+//                     console.error(
+//                         "Failed to delete old personnel image:",
+//                         error
+//                     );
+//                 }
+//             }
+//         }
+
+//         // 12. Success response
+//         return res.status(200).json({
+//             success: true,
+//             message: "Personnel details updated successfully.",
+//             data: {
+//                 personnel_id: Number(personnel_id),
+//                 affectedRows: result.affectedRows,
+//                 personnel_image: shouldRemoveImage
+//                     ? null
+//                     : newImagePath || oldImagePath || null,
+//             },
+//         });
+
+//     } catch (error) {
+//         // Cleanup newly uploaded image if update fails
+//         if (newImageFullPath) {
+//             try {
+//                 await fs.unlink(newImageFullPath);
+//             } catch (cleanupError) {
+//                 if (cleanupError.code !== "ENOENT") {
+//                     console.error(
+//                         "Failed to clean up new personnel image:",
+//                         cleanupError
+//                     );
+//                 }
+//             }
+//         }
+
+//         next(error);
+//     }
+// };
+

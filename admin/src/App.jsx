@@ -49,7 +49,7 @@ export default function RouterWrapper() {
 
   // ✅ Call backend to check session
   useEffect(() => {
-    fetch("http://localhost:4000/api/admin/me", {
+    fetch("http://192.168.1.45:4000/api/admin/me", {
       credentials: "include",
     })
       .then((res) => res.json())

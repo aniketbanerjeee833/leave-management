@@ -1,8 +1,5 @@
 import pool from "../../config/db.js";
-import sharp from "sharp";
-import fs from "fs/promises"
-import { randomUUID } from "crypto";
-import path from "path";
+
 import exportExcel from "../../utils/exportExcel.js";
 
 // ==================================================
@@ -13,26 +10,7 @@ const encodeCursor = (data) => {
     return Buffer.from(JSON.stringify(data)).toString("base64");
 };
 
-const decodePersonnelCursor = (cursor) => {
-    try {
-        const parsed = JSON.parse(
-            Buffer.from(cursor, "base64").toString("utf8")
-        );
 
-        if (
-            !Number.isInteger(Number(parsed.personnel_id)) ||
-            Number(parsed.personnel_id) <= 0
-        ) {
-            return null;
-        }
-
-        return {
-            personnel_id: Number(parsed.personnel_id),
-        };
-    } catch {
-        return null;
-    }
-};
 
 const decodeLeaveCursor = (cursor) => {
     try {
@@ -103,47 +81,7 @@ const queryString = (value) =>
 // Builds an EXISTS filter for personnel who have a record inside a date range.
 // Both dates are required (same rule as the leave filter); range is inclusive.
 // table / dateColumn are hard-coded by the callers, never from the request.
-const buildRecordDateFilter = ({
-    table,
-    dateColumn,
-    fromDate,
-    toDate,
-    label,
-}) => {
-    if (!fromDate && !toDate) {
-        return { condition: null, values: [] };
-    }
 
-    if (!fromDate || !toDate) {
-        return {
-            error: `Both ${label} from date and to date are required.`,
-        };
-    }
-
-    if (!isValidDate(fromDate) || !isValidDate(toDate)) {
-        return {
-            error: `Invalid ${label} date range. Use YYYY-MM-DD format.`,
-        };
-    }
-
-    if (fromDate > toDate) {
-        return {
-            error: `${label} from date cannot be later than to date.`,
-        };
-    }
-
-    return {
-        condition: `
-            EXISTS (
-                SELECT 1
-                FROM ${table} r
-                WHERE r.personnel_id = personnel.personnel_id
-                  AND r.${dateColumn} BETWEEN ? AND ?
-            )
-        `,
-        values: [fromDate, toDate],
-    };
-};
 
 // ==================================================
 // PERSONNEL CONTROLLERS
@@ -194,382 +132,235 @@ const validateLeaveData = ({
 
     return null;
 };
+const validateBulkLeaveData = ({
+    from_date,
+    to_date,
+    from_time_period,
+    to_time_period,
+    remarks,
+}) => {
+    if (!isValidDate(from_date)) {
+        return "Valid from date is required in YYYY-MM-DD format.";
+    }
 
+    if (!isValidDate(to_date)) {
+        return "Valid to date is required in YYYY-MM-DD format.";
+    }
+
+    if (to_date < from_date) {
+        return "To date cannot be earlier than from date.";
+    }
+
+    if (!["AM", "PM"].includes(from_time_period)) {
+        return "From period must be AM or PM.";
+    }
+
+    if (!["AM", "PM"].includes(to_time_period)) {
+        return "To period must be AM or PM.";
+    }
+
+    if (!remarks || !remarks.trim()) {
+        return "Leave remarks are required.";
+    }
+
+    if (remarks.trim().length > 255) {
+        return "Remarks cannot exceed 255 characters.";
+    }
+
+    return null;
+};
 
 ;
 // ==================================================
 // EXPORT FULL PERSONNEL REPORT TO EXCEL
 // ==================================================
 
-// const exportPersonnelLeaveReportExcel = async (req, res, next) => {
-//     try {
-//         const {
-//             search = "",
-//             from_date = "",
-//             to_date = "",
-//         } = req.query;
 
-//         const conditions = [];
-//         const values = [];
 
-//         // Search by personnel name only
-//         if (typeof search === "string" && search.trim()) {
-//             conditions.push("p.name LIKE ?");
-//             values.push(`${search.trim()}%`);
-//         }
-
-//         // Validate date filters
-//         if (from_date && !isValidDate(from_date)) {
-//             return res.status(400).json({
-//                 success: false,
-//                 message: "Invalid from_date. Use YYYY-MM-DD format.",
-//             });
-//         }
-
-//         if (to_date && !isValidDate(to_date)) {
-//             return res.status(400).json({
-//                 success: false,
-//                 message: "Invalid to_date. Use YYYY-MM-DD format.",
-//             });
-//         }
-
-//         if (from_date && to_date && from_date > to_date) {
-//             return res.status(400).json({
-//                 success: false,
-//                 message: "from_date cannot be later than to_date.",
-//             });
-//         }
-
-//         // Filter leaves overlapping the selected date range
-//         if (from_date) {
-//             conditions.push("pl.to_date >= ?");
-//             values.push(from_date);
-//         }
-
-//         if (to_date) {
-//             conditions.push("pl.from_date <= ?");
-//             values.push(to_date);
-//         }
-
-//         const whereClause = conditions.length
-//             ? `WHERE ${conditions.join(" AND ")}`
-//             : "";
-
-//         // Fetch all matching personnel and their leave records
-//         // No LIMIT and no cursor pagination
-//         const [rows] = await pool.execute(
-//             `
-//                 SELECT
-//                     p.personnel_id,
-//                     p.serial_no,
-//                     p.pts_chest_no,
-//                     p.wbp_id,
-//                     p.name,
-//                     p.mobile_no,
-//                     p.home_district,
-//                     p.home_police_station,
-//                     p.recruited_unit,
-
-//                     pl.leave_id,
-
-//                     DATE_FORMAT(
-//                         pl.from_date,
-//                         '%Y-%m-%d'
-//                     ) AS leave_from_date,
-
-//                     DATE_FORMAT(
-//                         pl.to_date,
-//                         '%Y-%m-%d'
-//                     ) AS leave_to_date,
-
-//                     pl.from_time_period,
-//                     pl.to_time_period,
-//                     pl.remarks AS leave_remarks
-
-//                 FROM personnel p
-
-//                 LEFT JOIN personnel_leaves pl
-//                     ON pl.personnel_id = p.personnel_id
-
-//                 ${whereClause}
-
-//                 ORDER BY
-//                     p.personnel_id ASC,
-//                     pl.from_date DESC,
-//                     pl.leave_id DESC
-//             `,
-//             values
-//         );
-
-//         if (rows.length === 0) {
-//             return res.status(404).json({
-//                 success: false,
-//                 message: "No records found for the selected filters.",
-//             });
-//         }
-
-//         // Format records for Excel
-//         // NULL values become blank cells
-//         const formattedRows = rows.map((record) => ({
-//             serial_no: record.serial_no ?? "",
-//             // personnel_id: record.personnel_id ?? "",
-//             name: record.name ?? "",
-//             mobile_no: record.mobile_no ?? "",
-//             wbp_id: record.wbp_id ?? "",
-//             pts_chest_no: record.pts_chest_no ?? "",
-//             home_district: record.home_district ?? "",
-//             home_police_station: record.home_police_station ?? "",
-//             recruited_unit: record.recruited_unit ?? "",
-//             leave_from_date: record.leave_from_date ?? "",
-//             leave_to_date: record.leave_to_date ?? "",
-//             from_time_period: record.from_time_period ?? "",
-//             to_time_period: record.to_time_period ?? "",
-//             leave_remarks: record.leave_remarks ?? "",
-//         }));
-
-//         // Generate Excel using common helper
-//         await exportExcel({
-//             res,
-//             rows: formattedRows,
-//             worksheetName: "Personnel Report",
-//             filename: "personnel-report.xlsx",
-//             columns: [
-//                 { header: "Sl. No.", key: "serial_no", width: 12 },
-//                 // { header: "Personnel ID", key: "personnel_id", width: 15 },
-//                 { header: "Name", key: "name", width: 25 },
-//                 { header: "Mobile No.", key: "mobile_no", width: 18 },
-//                 { header: "WBP ID", key: "wbp_id", width: 18 },
-//                 { header: "PTS Chest No.", key: "pts_chest_no", width: 18 },
-//                 { header: "District", key: "home_district", width: 20 },
-//                 {
-//                     header: "Home Police Station",
-//                     key: "home_police_station",
-//                     width: 25,
-//                 },
-//                 {
-//                     header: "Recruited Unit",
-//                     key: "recruited_unit",
-//                     width: 25,
-//                 },
-//                 {
-//                     header: "Leave From Date",
-//                     key: "leave_from_date",
-//                     width: 18,
-//                 },
-//                 {
-//                     header: "Leave To Date",
-//                     key: "leave_to_date",
-//                     width: 18,
-//                 },
-//                 {
-//                     header: "From Time Period",
-//                     key: "from_time_period",
-//                     width: 18,
-//                 },
-//                 {
-//                     header: "To Time Period",
-//                     key: "to_time_period",
-//                     width: 18,
-//                 },
-//                 {
-//                     header: "Leave Remarks",
-//                     key: "leave_remarks",
-//                     width: 40,
-//                 },
-//             ],
-//         });
-
-//     } catch (error) {
-//         next(error);
-//     }
-// };
 
 const exportPersonnelLeaveReportExcel = async (req, res, next) => {
-    try {
-        const {
-            search = "",
-            from_date = "",
-            to_date = "",
-        } = req.query;
+  try {
+    const {
+      search = "",
+      from_date = "",
+      to_date = "",
+    } = req.query;
 
-        const batchNo = queryString(req.query.batch_no);
+    const batchNo = queryString(req.query.batch_no);
 
-        const conditions = [];
-        const values = [];
+    const conditions = [];
+    const values = [];
 
-        // Search by personnel name
-        if (typeof search === "string" && search.trim()) {
-            conditions.push("p.name LIKE ?");
-            values.push(`${search.trim()}%`);
-        }
+    // Search by Name, WBP ID or PTS Chest No.
+    // Search by personnel name or PTS Chest No. (starts with)
+if (typeof search === "string" && search.trim()) {
+    const searchValue = `${search.trim()}%`;
 
-        // Batch filter
-        if (batchNo) {
-            conditions.push("p.batch_no = ?");
-            values.push(batchNo);
-        }
+    conditions.push(`
+        (
+            p.name LIKE ?
+            OR p.pts_chest_no LIKE ?
+        )
+    `);
 
-        // Validate dates
-        if (from_date && !isValidDate(from_date)) {
-            return res.status(400).json({
-                success: false,
-                message: "Invalid from_date. Use YYYY-MM-DD format.",
-            });
-        }
+    values.push(searchValue, searchValue);
+}
 
-        if (to_date && !isValidDate(to_date)) {
-            return res.status(400).json({
-                success: false,
-                message: "Invalid to_date. Use YYYY-MM-DD format.",
-            });
-        }
-
-        if (from_date && to_date && from_date > to_date) {
-            return res.status(400).json({
-                success: false,
-                message: "from_date cannot be later than to_date.",
-            });
-        }
-
-        // Leave records overlapping the selected date range
-        if (from_date) {
-            conditions.push("pl.to_date >= ?");
-            values.push(from_date);
-        }
-
-        if (to_date) {
-            conditions.push("pl.from_date <= ?");
-            values.push(to_date);
-        }
-
-        const whereClause = conditions.length
-            ? `WHERE ${conditions.join(" AND ")}`
-            : "";
-
-        const [rows] = await pool.execute(
-            `
-                SELECT
-                    p.personnel_id,
-                    p.serial_no,
-                    p.batch_no,
-                    p.pts_chest_no,
-                    p.wbp_id,
-                    p.name,
-                    p.mobile_no,
-                    p.home_district,
-                    p.home_police_station,
-                    p.recruited_unit,
-
-                    pl.leave_id,
-
-                    DATE_FORMAT(
-                        pl.from_date,
-                        '%Y-%m-%d'
-                    ) AS leave_from_date,
-
-                    DATE_FORMAT(
-                        pl.to_date,
-                        '%Y-%m-%d'
-                    ) AS leave_to_date,
-
-                    pl.from_time_period,
-                    pl.to_time_period,
-                    pl.remarks AS leave_remarks
-
-                FROM personnel p
-
-                LEFT JOIN personnel_leaves pl
-                    ON pl.personnel_id = p.personnel_id
-
-                ${whereClause}
-
-                ORDER BY
-                    p.personnel_id ASC,
-                    pl.from_date DESC,
-                    pl.leave_id DESC
-            `,
-            values
-        );
-
-        if (rows.length === 0) {
-            return res.status(404).json({
-                success: false,
-                message: "No records found for the selected filters.",
-            });
-        }
-
-        const formattedRows = rows.map((record) => ({
-            serial_no: record.serial_no ?? "",
-            batch_no: record.batch_no ?? "",
-            name: record.name ?? "",
-            mobile_no: record.mobile_no ?? "",
-            wbp_id: record.wbp_id ?? "",
-            pts_chest_no: record.pts_chest_no ?? "",
-            home_district: record.home_district ?? "",
-            home_police_station: record.home_police_station ?? "",
-            recruited_unit: record.recruited_unit ?? "",
-            leave_from_date: record.leave_from_date ?? "",
-            leave_to_date: record.leave_to_date ?? "",
-            from_time_period: record.from_time_period ?? "",
-            to_time_period: record.to_time_period ?? "",
-            leave_remarks: record.leave_remarks ?? "",
-        }));
-
-        await exportExcel({
-            res,
-            rows: formattedRows,
-            worksheetName: "Personnel Report",
-            filename: "personnel-report.xlsx",
-            columns: [
-                { header: "Sl. No.", key: "serial_no", width: 12 },
-                { header: "Batch No.", key: "batch_no", width: 15 },
-                { header: "Name", key: "name", width: 25 },
-                { header: "Mobile No.", key: "mobile_no", width: 18 },
-                { header: "WBP ID", key: "wbp_id", width: 18 },
-                { header: "PTS Chest No.", key: "pts_chest_no", width: 18 },
-                { header: "District", key: "home_district", width: 20 },
-                {
-                    header: "Home Police Station",
-                    key: "home_police_station",
-                    width: 25,
-                },
-                {
-                    header: "Recruited Unit",
-                    key: "recruited_unit",
-                    width: 25,
-                },
-                {
-                    header: "Leave From Date",
-                    key: "leave_from_date",
-                    width: 18,
-                },
-                {
-                    header: "Leave To Date",
-                    key: "leave_to_date",
-                    width: 18,
-                },
-                {
-                    header: "From Time Period",
-                    key: "from_time_period",
-                    width: 18,
-                },
-                {
-                    header: "To Time Period",
-                    key: "to_time_period",
-                    width: 18,
-                },
-                {
-                    header: "Leave Remarks",
-                    key: "leave_remarks",
-                    width: 40,
-                },
-            ],
-        });
-
-    } catch (error) {
-        next(error);
+    // Batch filter
+    if (batchNo) {
+      conditions.push("p.batch_no = ?");
+      values.push(batchNo);
     }
+
+    // Validate dates
+    if (from_date && !isValidDate(from_date)) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid from_date. Use YYYY-MM-DD format.",
+      });
+    }
+
+    if (to_date && !isValidDate(to_date)) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid to_date. Use YYYY-MM-DD format.",
+      });
+    }
+
+    if (from_date && to_date && from_date > to_date) {
+      return res.status(400).json({
+        success: false,
+        message: "from_date cannot be later than to_date.",
+      });
+    }
+
+    // Leave records overlapping selected date range
+    if (from_date) {
+      conditions.push("pl.to_date >= ?");
+      values.push(from_date);
+    }
+
+    if (to_date) {
+      conditions.push("pl.from_date <= ?");
+      values.push(to_date);
+    }
+
+    const whereClause = conditions.length
+      ? `WHERE ${conditions.join(" AND ")}`
+      : "";
+
+    const [rows] = await pool.execute(
+      `
+        SELECT
+          p.personnel_id,
+          p.serial_no,
+          p.batch_no,
+          p.pts_chest_no,
+          p.wbp_id,
+          p.name,
+          p.recruited_unit,
+
+          pl.leave_id,
+
+          DATE_FORMAT(
+            pl.from_date,
+            '%Y-%m-%d'
+          ) AS leave_from_date,
+
+          DATE_FORMAT(
+            pl.to_date,
+            '%Y-%m-%d'
+          ) AS leave_to_date,
+
+          pl.from_time_period,
+          pl.to_time_period,
+          pl.remarks AS leave_remarks
+
+        FROM personnel p
+
+        LEFT JOIN personnel_leaves pl
+          ON pl.personnel_id = p.personnel_id
+
+        ${whereClause}
+
+        ORDER BY
+          p.personnel_id ASC,
+          pl.from_date DESC,
+          pl.leave_id DESC
+      `,
+      values
+    );
+
+    if (rows.length === 0) {
+      return res.status(404).json({
+        success: false,
+        message: "No records found for the selected filters.",
+      });
+    }
+
+    const formattedRows = rows.map((record) => ({
+      serial_no: record.serial_no ?? "",
+      batch_no: record.batch_no ?? "",
+      name: record.name ?? "",
+      wbp_id: record.wbp_id ?? "",
+      pts_chest_no: record.pts_chest_no ?? "",
+      recruited_unit: record.recruited_unit ?? "",
+      leave_from_date: record.leave_from_date ?? "",
+      leave_to_date: record.leave_to_date ?? "",
+      from_time_period: record.from_time_period ?? "",
+      to_time_period: record.to_time_period ?? "",
+      leave_remarks: record.leave_remarks ?? "",
+    }));
+
+    await exportExcel({
+      res,
+      rows: formattedRows,
+      worksheetName: "Leave Report",
+      filename: "leave-report.xlsx",
+      columns: [
+        { header: "Sl. No.", key: "serial_no", width: 12 },
+        { header: "Batch No.", key: "batch_no", width: 15 },
+        { header: "Name", key: "name", width: 25 },
+        { header: "WBP ID", key: "wbp_id", width: 18 },
+        { header: "PTS Chest No.", key: "pts_chest_no", width: 20 },
+        {
+          header: "Recruited Unit",
+          key: "recruited_unit",
+          width: 25,
+        },
+        {
+          header: "Leave From Date",
+          key: "leave_from_date",
+          width: 18,
+        },
+        {
+          header: "Leave To Date",
+          key: "leave_to_date",
+          width: 18,
+        },
+        {
+          header: "From Time Period",
+          key: "from_time_period",
+          width: 18,
+        },
+        {
+          header: "To Time Period",
+          key: "to_time_period",
+          width: 18,
+        },
+        {
+          header: "Leave Remarks",
+          key: "leave_remarks",
+          width: 40,
+        },
+      ],
+    });
+
+  } catch (error) {
+    next(error);
+  }
 };
+
 
 
 // --------------------------------------------------
@@ -619,7 +410,7 @@ const getAllLeaves = async (req, res, next) => {
             conditions.push(`
                 (
                     p.name LIKE ?
-                    OR p.wbp_id LIKE ?
+                    
                     OR p.pts_chest_no LIKE ?
                 )
             `);
@@ -628,7 +419,7 @@ const getAllLeaves = async (req, res, next) => {
 
             values.push(
                 searchValue,
-                searchValue,
+                
                 searchValue
             );
         }
@@ -950,6 +741,192 @@ const addLeave = async (req, res, next) => {
         next(error);
     }
 };
+
+
+const addBulkLeaves = async (req, res, next) => {
+    let connection;
+
+    try {
+        const {
+            personnel_ids,
+            all_personnel,
+            from_date,
+            to_date,
+            from_time_period,
+            to_time_period,
+            remarks,
+        } = req.body;
+
+        // Validate leave fields
+        const validationError = validateBulkLeaveData({
+            from_date,
+            to_date,
+            from_time_period,
+            to_time_period,
+            remarks,
+        });
+
+        if (validationError) {
+            return res.status(400).json({
+                success: false,
+                message: validationError,
+            });
+        }
+
+        const cleanRemarks = String(remarks ?? "").trim();
+
+        connection = await pool.getConnection();
+        await connection.beginTransaction();
+
+        let inserted = 0;
+
+        // -----------------------------------------
+        // OPTION 1: ALL PERSONNEL
+        // -----------------------------------------
+        if (all_personnel === true) {
+            const [result] = await connection.query(
+                `
+                    INSERT INTO personnel_leaves (
+                        personnel_id,
+                        from_date,
+                        to_date,
+                        from_time_period,
+                        to_time_period,
+                        remarks
+                    )
+                    SELECT
+                        personnel_id,
+                        ?,
+                        ?,
+                        ?,
+                        ?,
+                        ?
+                    FROM personnel
+                `,
+                [
+                    from_date,
+                    to_date,
+                    from_time_period,
+                    to_time_period,
+                    cleanRemarks,
+                ]
+            );
+
+            inserted = result.affectedRows;
+        }
+
+        // -----------------------------------------
+        // OPTION 2: SELECTED PERSONNEL
+        // -----------------------------------------
+        else {
+            if (
+                !Array.isArray(personnel_ids) ||
+                personnel_ids.length === 0
+            ) {
+                await connection.rollback();
+
+                return res.status(400).json({
+                    success: false,
+                    message: "Select at least one personnel.",
+                });
+            }
+
+            const ids = [
+                ...new Set(personnel_ids.map(String)),
+            ];
+
+            if (ids.some((id) => !/^[1-9]\d*$/.test(id))) {
+                await connection.rollback();
+
+                return res.status(400).json({
+                    success: false,
+                    message: "Invalid personnel ID in selection.",
+                });
+            }
+
+            const numericIds = ids.map(Number);
+
+            const [existing] = await connection.query(
+                `
+                    SELECT personnel_id
+                    FROM personnel
+                    WHERE personnel_id IN (?)
+                `,
+                [numericIds]
+            );
+
+            if (existing.length !== numericIds.length) {
+                await connection.rollback();
+
+                return res.status(404).json({
+                    success: false,
+                    message: "Some selected personnel records were not found.",
+                });
+            }
+
+            const rows = numericIds.map((id) => [
+                id,
+                from_date,
+                to_date,
+                from_time_period,
+                to_time_period,
+                cleanRemarks,
+            ]);
+
+            const [result] = await connection.query(
+                `
+                    INSERT INTO personnel_leaves (
+                        personnel_id,
+                        from_date,
+                        to_date,
+                        from_time_period,
+                        to_time_period,
+                        remarks
+                    )
+                    VALUES ?
+                `,
+                [rows]
+            );
+
+            inserted = result.affectedRows;
+        }
+
+        if (inserted === 0) {
+            await connection.rollback();
+
+            return res.status(404).json({
+                success: false,
+                message: "No personnel records found.",
+            });
+        }
+
+        await connection.commit();
+
+        return res.status(201).json({
+            success: true,
+            message: `Leave added for ${inserted} personnel.`,
+            data: {
+                inserted,
+                all_personnel: all_personnel === true,
+            },
+        });
+
+    } catch (error) {
+        if (connection) {
+            try {
+                await connection.rollback();
+            } catch (rollbackError) {
+                console.error("Leave rollback failed:", rollbackError);
+            }
+        }
+
+        next(error);
+
+    } finally {
+        if (connection) connection.release();
+    }
+};
+
 // --------------------------------------------------
 // UPDATE LEAVE
 // --------------------------------------------------
@@ -1127,6 +1104,7 @@ export {
     getAllLeaves,
     getLeaveById,
     addLeave,
+    addBulkLeaves,
     updateLeave,
     deleteLeave,
 };

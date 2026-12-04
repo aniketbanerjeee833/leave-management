@@ -7,6 +7,7 @@ import {
     updateMedicalLeave,
     deleteMedicalLeave,
     exportMedicalLeavesExcel,
+    addBulkMedicalLeaves,
 } from "../../controllers/admin/medicalController.js";
 
 import userAuth from "../../middleware/userAuth.js";
@@ -17,6 +18,7 @@ const router = express.Router();
 // Get all medical leave records
 router.get("/", userAuth, adminAuth, getAllMedicalLeaves);
 router.get("/export/excel", userAuth, adminAuth, exportMedicalLeavesExcel);
+router.post("/bulk", userAuth, adminAuth, addBulkMedicalLeaves);
 // Get single medical leave record
 router.get("/:medical_leave_id", userAuth, adminAuth, getMedicalLeaveById);
 

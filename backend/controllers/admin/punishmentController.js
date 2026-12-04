@@ -81,6 +81,27 @@ const validatePunishmentData = ({
 
     return null;
 };
+const validateBulkPunishmentData = ({
+    punishment_date,
+    purpose,
+}) => {
+    if (!isValidDate(punishment_date)) {
+        return "Valid punishment date is required in YYYY-MM-DD format.";
+    }
+
+    if (
+        typeof purpose !== "string" ||
+        !purpose.trim()
+    ) {
+        return "Punishment purpose is required.";
+    }
+
+    if (purpose.trim().length > 5000) {
+        return "Punishment purpose cannot exceed 5000 characters.";
+    }
+
+    return null;
+};
 // Reads a query param as a trimmed string (ignores arrays/objects)
 
 // ==================================================
@@ -449,6 +470,184 @@ const addPunishment = async (req, res, next) => {
         next(error);
     }
 };
+// ==================================================
+// ADD BULK PUNISHMENTS
+// ==================================================
+
+
+const addBulkPunishments = async (req, res, next) => {
+    let connection;
+
+    try {
+        const {
+            personnel_ids,
+            all_personnel,
+            punishment_date,
+            purpose,
+        } = req.body;
+
+        // Validate punishment fields first.
+        const validationError = validateBulkPunishmentData({
+            punishment_date,
+            purpose,
+        });
+
+        if (validationError) {
+            return res.status(400).json({
+                success: false,
+                message: validationError,
+            });
+        }
+
+        if (typeof purpose !== "string" || !purpose.trim()) {
+            return res.status(400).json({
+                success: false,
+                message: "Purpose is required.",
+            });
+        }
+
+        connection = await pool.getConnection();
+
+        await connection.beginTransaction();
+
+        let inserted = 0;
+
+        // ---------------------------------------------
+        // OPTION 1: Apply punishment to ALL personnel
+        // ---------------------------------------------
+        if (all_personnel === true) {
+            const [result] = await connection.query(
+                `
+                    INSERT INTO personnel_punishments (
+                        personnel_id,
+                        punishment_date,
+                        purpose
+                    )
+                    SELECT
+                        personnel_id,
+                        ?,
+                        ?
+                    FROM personnel
+                `,
+                [
+                    punishment_date,
+                    purpose.trim(),
+                ]
+            );
+
+            inserted = result.affectedRows;
+
+            if (inserted === 0) {
+                await connection.rollback();
+
+                return res.status(404).json({
+                    success: false,
+                    message: "No personnel records found.",
+                });
+            }
+        }
+
+        // ---------------------------------------------
+        // OPTION 2: Apply punishment to selected IDs
+        // ---------------------------------------------
+        else {
+            if (
+                !Array.isArray(personnel_ids) ||
+                personnel_ids.length === 0
+            ) {
+                await connection.rollback();
+
+                return res.status(400).json({
+                    success: false,
+                    message: "Select at least one personnel.",
+                });
+            }
+
+            // Remove duplicate IDs.
+            const ids = [
+                ...new Set(personnel_ids.map(String)),
+            ];
+
+            // Validate IDs.
+            if (ids.some((id) => !/^[1-9]\d*$/.test(id))) {
+                await connection.rollback();
+
+                return res.status(400).json({
+                    success: false,
+                    message: "Invalid personnel ID in selection.",
+                });
+            }
+
+            const numericIds = ids.map(Number);
+
+            // Confirm that every selected personnel exists.
+            const [existing] = await connection.query(
+                `
+                    SELECT personnel_id
+                    FROM personnel
+                    WHERE personnel_id IN (?)
+                `,
+                [numericIds]
+            );
+
+            if (existing.length !== numericIds.length) {
+                await connection.rollback();
+
+                return res.status(404).json({
+                    success: false,
+                    message: "Some selected personnel records were not found.",
+                });
+            }
+
+            const rows = numericIds.map((id) => [
+                id,
+                punishment_date,
+                purpose.trim(),
+            ]);
+
+            const [result] = await connection.query(
+                `
+                    INSERT INTO personnel_punishments (
+                        personnel_id,
+                        punishment_date,
+                        purpose
+                    )
+                    VALUES ?
+                `,
+                [rows]
+            );
+
+            inserted = result.affectedRows;
+        }
+
+        await connection.commit();
+
+        return res.status(201).json({
+            success: true,
+            message: `Punishment added for ${inserted} personnel.`,
+            data: {
+                inserted,
+                all_personnel: all_personnel === true,
+            },
+        });
+
+    } catch (error) {
+        if (connection) {
+            try {
+                await connection.rollback();
+            } catch (rollbackError) {
+                console.error("Rollback failed:", rollbackError);
+            }
+        }
+
+        next(error);
+
+    } finally {
+        if (connection) {
+            connection.release();
+        }
+    }
+};
 
 // ==================================================
 // UPDATE PUNISHMENT
@@ -607,9 +806,21 @@ const exportPunishmentsExcel = async (req, res, next) => {
         const values = [];
 
         // Search by personnel name only (same as frontend)
-        if (typeof search === "string" && search.trim()) {
-            conditions.push("p.name LIKE ?");
-            values.push(`${search.trim()}%`);
+        // if (typeof search === "string" && search.trim()) {
+        //     conditions.push("p.name LIKE ?");
+        //     values.push(`${search.trim()}%`);
+        // }
+         if (typeof search === "string" && search.trim()) {
+            const searchValue = `${search.trim()}%`;
+
+            conditions.push(`
+        (
+            p.name LIKE ?
+            OR p.pts_chest_no LIKE ?
+        )
+    `);
+
+            values.push(searchValue, searchValue);
         }
 
         // Validate date filters
@@ -663,9 +874,7 @@ const exportPunishmentsExcel = async (req, res, next) => {
                     p.pts_chest_no,
                     p.wbp_id,
                     p.name,
-                    p.mobile_no,
-                    p.home_district,
-                    p.home_police_station,
+                   
                     p.recruited_unit,
 
                    
@@ -698,17 +907,19 @@ const exportPunishmentsExcel = async (req, res, next) => {
                 message: "No records found for the selected filters.",
             });
         }
-
+ // p.mobile_no,
+                    // p.home_district,
+                    // p.home_police_station,
         // Format records for Excel (NULL punishment fields become blank)
         const formattedRows = rows.map((record) => ({
             serial_no: record.serial_no ?? "",
             // personnel_id: record.personnel_id ?? "",
             name: record.name ?? "",
-            mobile_no: record.mobile_no ?? "",
+            // mobile_no: record.mobile_no ?? "",
             wbp_id: record.wbp_id ?? "",
             pts_chest_no: record.pts_chest_no ?? "",
-            home_district: record.home_district ?? "",
-            home_police_station: record.home_police_station ?? "",
+            // home_district: record.home_district ?? "",
+            // home_police_station: record.home_police_station ?? "",
             recruited_unit: record.recruited_unit ?? "",
            
             punishment_date: record.punishment_date ?? "",
@@ -725,15 +936,15 @@ const exportPunishmentsExcel = async (req, res, next) => {
                 { header: "Sl. No.", key: "serial_no", width: 12 },
                 // { header: "Personnel ID", key: "personnel_id", width: 15 },
                 { header: "Name", key: "name", width: 25 },
-                { header: "Mobile No.", key: "mobile_no", width: 18 },
+                // { header: "Mobile No.", key: "mobile_no", width: 18 },
                 { header: "WBP ID", key: "wbp_id", width: 18 },
                 { header: "PTS Chest No.", key: "pts_chest_no", width: 18 },
-                { header: "District", key: "home_district", width: 20 },
-                {
-                    header: "Home Police Station",
-                    key: "home_police_station",
-                    width: 25,
-                },
+                // { header: "District", key: "home_district", width: 20 },
+                // {
+                //     header: "Home Police Station",
+                //     key: "home_police_station",
+                //     width: 25,
+                // },
                 {
                     header: "Recruited Unit",
                     key: "recruited_unit",
@@ -758,8 +969,8 @@ export {
     getAllPunishments,
     getPunishmentById,
     addPunishment,
+    addBulkPunishments,
     updatePunishment,
     deletePunishment,
-    exportPunishmentsExcel
-
+    exportPunishmentsExcel,
 };
